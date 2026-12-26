@@ -1,0 +1,805 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Синхронизатор F1/F2 — Анализ стыка и ZCS</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --surface: #0d1526;
+    --surface-2: #111c33;
+    --display-bg: #060a12;
+    --border: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-soft: rgba(56, 189, 248, 0.16);
+    --amber: #fbbf24;
+    --ok: #34d399;
+    --err: #f87171;
+    --grid-line: #1e293b;
+    --tick-color: #94a3b8;
+  }
+  [data-theme="light"] {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --display-bg: #f8fafc;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-soft: rgba(2, 132, 199, 0.14);
+    --amber: #b45309;
+    --ok: #059669;
+    --err: #dc2626;
+    --grid-line: #cbd5e1;
+    --tick-color: #475569;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    line-height: 1.45;
+  }
+  .mono {
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 18px 20px 36px; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 18px;
+  }
+  header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
+  .header-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { font-family: inherit; }
+  .btn {
+    padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-size: 0.84rem; cursor: pointer;
+    transition: border-color 0.15s, color 0.15s; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .mode-bar {
+    display: flex; gap: 6px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px; margin-bottom: 16px;
+  }
+  .mode-btn {
+    flex: 1; padding: 9px 12px; border: 1px solid transparent; border-radius: 6px;
+    background: transparent; color: var(--muted); font-size: 0.86rem; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .mode-btn:hover { color: var(--text); }
+  .mode-btn.active {
+    background: var(--surface-2); color: var(--accent); border-color: var(--accent);
+  }
+  .grid-2x2 {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px;
+  }
+  @media (max-width: 820px) { .grid-2x2 { grid-template-columns: 1fr; } }
+  .ctrl-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px;
+    transition: opacity 0.15s;
+  }
+  .ctrl-card.disabled { opacity: 0.45; pointer-events: none; }
+  .ctrl-label {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+    font-size: 0.78rem; font-weight: 600; color: var(--muted); text-transform: uppercase;
+    letter-spacing: 0.03em; margin-bottom: 8px;
+  }
+  .ctrl-row { display: flex; gap: 8px; align-items: stretch; }
+  @media (max-width: 480px) { .ctrl-row { flex-direction: column; } }
+  .display-box {
+    flex: 1.3; background: var(--display-bg); border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 10px 8px; display: flex; flex-direction: column; justify-content: center; min-width: 120px;
+  }
+  .display-input {
+    width: 100%; background: transparent; border: none; color: var(--text);
+    font-size: 1.3rem; font-weight: 600; text-align: center; outline: none;
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .display-input:focus { color: var(--accent); }
+  .widget-slider {
+    width: 100%; accent-color: var(--accent); cursor: pointer; margin-top: 6px;
+  }
+  .aside { display: flex; gap: 6px; align-items: stretch; flex: 1.1; min-width: 150px; }
+  .step-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; flex: 1;
+  }
+  .btn-step {
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 4px; cursor: pointer; font-size: 0.74rem; font-weight: 600;
+    padding: 5px 4px; transition: background 0.12s, border-color 0.12s;
+  }
+  .btn-step:hover { border-color: var(--accent); }
+  .btn-step:active { background: var(--accent); color: #070b14; }
+  .btn-step.fine { color: var(--accent); }
+  .unit-col { display: flex; flex-direction: column; gap: 4px; width: 42px; }
+  .btn-unit {
+    flex: 1; background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+    font-size: 0.7rem; font-weight: 600; border-radius: 4px; cursor: pointer;
+    transition: all 0.12s;
+  }
+  .btn-unit.active { background: var(--accent); color: #070b14; border-color: var(--accent); }
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px;
+  }
+  .chart-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .chart-head h2 { margin: 0; font-size: 0.92rem; font-weight: 600; }
+  .legend { display: flex; gap: 14px; font-size: 0.76rem; color: var(--muted); flex-wrap: wrap; }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch-amber { width: 16px; height: 0; border-top: 2px dashed var(--amber); display: inline-block; }
+  .swatch-cyan { width: 16px; height: 2px; background: var(--accent); display: inline-block; }
+  canvas {
+    display: block; width: 100%; height: 270px;
+    background: var(--display-bg); border: 1px solid var(--border); border-radius: 6px;
+  }
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px;
+  }
+  @media (max-width: 720px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px;
+  }
+  .kpi-k { font-size: 0.73rem; color: var(--muted); }
+  .kpi-v { font-size: 1rem; font-weight: 600; margin-top: 2px; }
+  .result-card {
+    background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    border-radius: 8px; padding: 12px 16px; margin-top: 14px; font-size: 0.88rem; line-height: 1.55;
+  }
+  .result-card.ok { border-left-color: var(--ok); }
+  .result-card.err { border-left-color: var(--err); }
+  .status-ok { color: var(--ok); font-weight: 600; }
+  .status-err { color: var(--err); font-weight: 600; }
+  .conclusion {
+    background: var(--surface); border: 1px dashed var(--accent); border-radius: 8px;
+    padding: 12px 16px; margin-top: 12px; font-size: 0.86rem; line-height: 1.55; display: none;
+  }
+  .conclusion.open { display: block; }
+  .conclusion h3 { margin: 0 0 6px; font-size: 0.92rem; color: var(--accent); }
+  .conclusion p { margin: 4px 0; }
+  .bottom-bar { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  .zoom-toggle {
+    flex: 1; min-width: 190px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    padding: 10px 14px; cursor: pointer; font-size: 0.86rem; font-weight: 600; user-select: none;
+    transition: border-color 0.15s;
+  }
+  .zoom-toggle:hover { border-color: var(--accent); }
+  .zoom-toggle input { accent-color: var(--accent); cursor: pointer; width: 15px; height: 15px; }
+  .btn-primary {
+    flex: 1; min-width: 190px; padding: 10px 14px; border: 1px solid var(--accent);
+    background: var(--accent); color: #070b14; font-weight: 600; font-size: 0.86rem;
+    border-radius: 6px; cursor: pointer; transition: opacity 0.15s;
+  }
+  .btn-primary:hover { opacity: 0.9; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Синхронизатор F1 / F2</h1>
+      <div class="header-sub">Точный расчёт стыка пачки импульсов и несущей (ZCS) с живой осциллограммой</div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="themeBtn" onclick="toggleTheme()">День</button>
+      <button type="button" class="btn" onclick="resetDefaults()">Сброс</button>
+      <button type="button" class="btn" onclick="goHome()">← На главную</button>
+    </div>
+  </header>
+
+  <div class="mode-bar" role="tablist" aria-label="Режим работы">
+    <button type="button" class="mode-btn" id="modeF2" onclick="setMode('F2')">Фикс. F2 (Подбор F1 под N волн)</button>
+    <button type="button" class="mode-btn active" id="modeF1" onclick="setMode('F1')">Фикс. F1 (Анализ стыка)</button>
+  </div>
+
+  <div class="grid-2x2">
+    <!-- F2 -->
+    <section class="ctrl-card" id="groupF2">
+      <div class="ctrl-label">
+        <span>Базовая частота F2 (низкая)</span>
+        <span class="mono" id="lblUnitF2">Гц</span>
+      </div>
+      <div class="ctrl-row">
+        <div class="display-box">
+          <input type="text" id="freqF2" class="display-input" value="1600" inputmode="decimal" oninput="validateAndCalc(this)">
+          <input type="range" id="sliderF2" class="widget-slider" min="1" max="5000" step="1" value="1600" oninput="syncSlider('freqF2', this.value)">
+        </div>
+        <div class="aside">
+          <div class="step-grid">
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF2', 1)">+1</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF2', 10)">+10</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('freqF2', 0.1)">+.1</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF2', -1)">-1</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF2', -10)">-10</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('freqF2', -0.1)">-.1</button>
+          </div>
+          <div class="unit-col">
+            <button type="button" id="unitF2_hz" class="btn-unit active" onclick="setUnit('F2', 'hz')">Гц</button>
+            <button type="button" id="unitF2_khz" class="btn-unit" onclick="setUnit('F2', 'khz')">кГц</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- F1 -->
+    <section class="ctrl-card" id="groupF1">
+      <div class="ctrl-label">
+        <span>Высокая частота F1 (заполнение)</span>
+        <span class="mono" id="lblUnitF1">кГц</span>
+      </div>
+      <div class="ctrl-row">
+        <div class="display-box">
+          <input type="text" id="freqF1" class="display-input" value="32" inputmode="decimal" oninput="validateAndCalc(this)">
+          <input type="range" id="sliderF1" class="widget-slider" min="1" max="1000" step="1" value="32" oninput="syncSlider('freqF1', this.value)">
+        </div>
+        <div class="aside">
+          <div class="step-grid">
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF1', 1)">+1</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF1', 10)">+10</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('freqF1', 0.1)">+.1</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF1', -1)">-1</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF1', -10)">-10</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('freqF1', -0.1)">-.1</button>
+          </div>
+          <div class="unit-col">
+            <button type="button" id="unitF1_hz" class="btn-unit" onclick="setUnit('F1', 'hz')">Гц</button>
+            <button type="button" id="unitF1_khz" class="btn-unit active" onclick="setUnit('F1', 'khz')">кГц</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Duty -->
+    <section class="ctrl-card">
+      <div class="ctrl-label">
+        <span>Скважность импульсов D</span>
+        <span class="mono">%</span>
+      </div>
+      <div class="ctrl-row">
+        <div class="display-box">
+          <input type="text" id="duty" class="display-input" value="51.5" inputmode="decimal" oninput="validateAndCalc(this)">
+          <input type="range" id="sliderDuty" class="widget-slider" min="1" max="99" step="0.1" value="51.5" oninput="syncSlider('duty', this.value)">
+        </div>
+        <div class="aside">
+          <div class="step-grid">
+            <button type="button" class="btn-step mono" onclick="changeValue('duty', 1)">+1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('duty', 0.1)">+0.1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('duty', 0.01)">+.01</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('duty', -1)">-1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('duty', -0.1)">-0.1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('duty', -0.01)">-.01</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Waves N -->
+    <section class="ctrl-card disabled" id="wavesCard">
+      <div class="ctrl-label">
+        <span>Полных волн N в импульсе</span>
+        <span class="mono">шт</span>
+      </div>
+      <div class="ctrl-row">
+        <div class="display-box">
+          <input type="text" id="targetWaves" class="display-input" value="10" inputmode="numeric" oninput="validateAndCalc(this)">
+          <input type="range" id="sliderWaves" class="widget-slider" min="1" max="100" step="1" value="10" oninput="syncSlider('targetWaves', this.value)">
+        </div>
+        <div class="aside">
+          <div class="step-grid">
+            <button type="button" class="btn-step mono" onclick="changeValue('targetWaves', 1)">+1</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('targetWaves', 5)">+5</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('targetWaves', 10)">+10</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('targetWaves', -1)">-1</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('targetWaves', -5)">-5</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('targetWaves', -10)">-10</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="chart-head">
+      <h2>Осциллограмма пачки</h2>
+      <div class="legend">
+        <span class="legend-item"><span class="swatch-amber"></span>Импульс накачки (F2)</span>
+        <span class="legend-item"><span class="swatch-cyan"></span>Заполнение (F1)</span>
+      </div>
+    </div>
+    <canvas id="waveChart" aria-label="Осциллограмма синхронизации F1 и F2"></canvas>
+  </section>
+
+  <div class="kpi-grid">
+    <div class="kpi"><div class="kpi-k">Период повторения T₂</div><div class="kpi-v mono" id="kpiT2">—</div></div>
+    <div class="kpi"><div class="kpi-k">Длительность импульса τ</div><div class="kpi-v mono" id="kpiTau">—</div></div>
+    <div class="kpi"><div class="kpi-k">Период несущей T₁</div><div class="kpi-v mono" id="kpiT1">—</div></div>
+    <div class="kpi"><div class="kpi-k">Соотношение F₁ / F₂</div><div class="kpi-v mono" id="kpiRatio">—</div></div>
+  </div>
+
+  <div class="result-card" id="results"></div>
+  <div class="conclusion" id="conclusionBox"></div>
+
+  <div class="bottom-bar">
+    <label class="zoom-toggle" for="zoomCheck">
+      <input type="checkbox" id="zoomCheck" checked onchange="calculate()">
+      <span>Zoom импульса (по τ)</span>
+    </label>
+    <button type="button" class="btn-primary" id="conclusionBtn" onclick="toggleConclusion()">Пояснительный вывод</button>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'lab_f1_f2_sync_v1';
+const DEFAULTS = {
+  mode: 'F1',
+  freqF2: '1600',
+  unitF2: 'hz',
+  freqF1: '32',
+  unitF1: 'khz',
+  duty: '51.5',
+  targetWaves: '10',
+  zoom: true,
+  theme: 'dark'
+};
+
+let currentMode = 'F1';
+let unitF2 = 'hz';
+let unitF1 = 'khz';
+let calcData = null;
+let lastWave = null;
+
+function goHome() {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'COIL_SWITCH_MODULE', moduleId: 'home' }, window.location.origin);
+  } else {
+    window.location.href = '/';
+  }
+}
+
+function getCssVar(name, fallback) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+
+function toggleTheme() {
+  const html = document.documentElement;
+  const isLight = html.getAttribute('data-theme') === 'light';
+  const next = isLight ? 'dark' : 'light';
+  html.setAttribute('data-theme', next);
+  document.getElementById('themeBtn').textContent = next === 'light' ? 'Ночь' : 'День';
+  saveState();
+  drawWave(lastWave);
+}
+
+function updateSliderBounds(freqId, unit) {
+  const slider = document.getElementById(freqId === 'F2' ? 'sliderF2' : 'sliderF1');
+  if (freqId === 'F2') {
+    slider.min = unit === 'hz' ? '1' : '0.01';
+    slider.max = unit === 'hz' ? '5000' : '50';
+    slider.step = unit === 'hz' ? '1' : '0.01';
+  } else {
+    slider.min = unit === 'hz' ? '10' : '1';
+    slider.max = unit === 'hz' ? '100000' : '1000';
+    slider.step = unit === 'hz' ? '10' : '1';
+  }
+}
+
+function setMode(mode, skipSave) {
+  currentMode = mode === 'F2' ? 'F2' : 'F1';
+  document.getElementById('modeF2').classList.toggle('active', currentMode === 'F2');
+  document.getElementById('modeF1').classList.toggle('active', currentMode === 'F1');
+  document.getElementById('wavesCard').classList.toggle('disabled', currentMode !== 'F2');
+  calculate(skipSave);
+}
+
+function setUnit(freqId, unit, skipConvert) {
+  const prev = freqId === 'F2' ? unitF2 : unitF1;
+  if (freqId === 'F2') {
+    unitF2 = unit === 'khz' ? 'khz' : 'hz';
+    document.getElementById('unitF2_hz').classList.toggle('active', unitF2 === 'hz');
+    document.getElementById('unitF2_khz').classList.toggle('active', unitF2 === 'khz');
+    document.getElementById('lblUnitF2').textContent = unitF2 === 'hz' ? 'Гц' : 'кГц';
+    updateSliderBounds('F2', unitF2);
+  } else {
+    unitF1 = unit === 'hz' ? 'hz' : 'khz';
+    document.getElementById('unitF1_hz').classList.toggle('active', unitF1 === 'hz');
+    document.getElementById('unitF1_khz').classList.toggle('active', unitF1 === 'khz');
+    document.getElementById('lblUnitF1').textContent = unitF1 === 'hz' ? 'Гц' : 'кГц';
+    updateSliderBounds('F1', unitF1);
+  }
+
+  if (!skipConvert && prev !== unit) {
+    const input = document.getElementById(freqId === 'F2' ? 'freqF2' : 'freqF1');
+    const cur = parseFloat(input.value);
+    if (Number.isFinite(cur) && cur > 0) {
+      const converted = unit === 'khz' ? cur / 1000 : cur * 1000;
+      input.value = String(Number(converted.toFixed(4)));
+      syncWidgetSlider(input.id, input.value);
+    }
+  }
+  if (!skipConvert) calculate();
+}
+
+function syncSlider(inputId, value) {
+  document.getElementById(inputId).value = String(value);
+  calculate();
+}
+
+function syncWidgetSlider(inputId, value) {
+  const sliderId =
+    inputId === 'freqF2' ? 'sliderF2' :
+    inputId === 'freqF1' ? 'sliderF1' :
+    inputId === 'duty' ? 'sliderDuty' : 'sliderWaves';
+  const slider = document.getElementById(sliderId);
+  if (slider) {
+    const num = parseFloat(value);
+    if (Number.isFinite(num)) {
+      const min = parseFloat(slider.min);
+      const max = parseFloat(slider.max);
+      slider.value = String(Math.max(min, Math.min(max, num)));
+    }
+  }
+}
+
+function changeValue(id, delta) {
+  const el = document.getElementById(id);
+  let val = parseFloat(el.value) || 0;
+  val += delta;
+
+  if (id === 'duty') {
+    val = Math.max(0.01, Math.min(99.99, val));
+    el.value = String(parseFloat(val.toFixed(2)));
+  } else if (id === 'targetWaves') {
+    val = Math.max(1, Math.round(val));
+    el.value = String(val);
+  } else {
+    val = Math.max(0, val);
+    el.value = String(parseFloat(val.toFixed(3)));
+  }
+  syncWidgetSlider(id, el.value);
+  calculate();
+}
+
+function validateAndCalc(input) {
+  let val = String(input.value).replace(',', '.').replace(/[^0-9.]/g, '');
+  const parts = val.split('.');
+  if (parts.length > 2) {
+    val = parts[0] + '.' + parts.slice(1).join('');
+  }
+  input.value = val;
+  syncWidgetSlider(input.id, val);
+  calculate();
+}
+
+function toggleConclusion() {
+  const box = document.getElementById('conclusionBox');
+  const open = box.classList.toggle('open');
+  if (open) buildTextConclusion();
+}
+
+function buildTextConclusion() {
+  const box = document.getElementById('conclusionBox');
+  if (!calcData || !calcData.valid) {
+    box.innerHTML = '<h3>Резонансный анализ</h3><p>Введите корректные частоты (F₂ &gt; 0, F₁ &gt; 0) и скважность в диапазоне 0 &lt; D &lt; 100%.</p>';
+    return;
+  }
+  const statusHtml = calcData.perfect
+    ? '<span class="status-ok">Идеальный резонансный стык (ZCS).</span> Ключи коммутируются в нуле тока высокой частоты.'
+    : '<span class="status-err">Срез импульса не в нуле!</span> Закрытие транзисторов происходит на ненулевой фазе волны — возможен дополнительный нагрев и выбросы ЭДС.';
+  box.innerHTML =
+    '<h3>Резонансный анализ</h3>' +
+    `<p>1. Период F₂ (<b>${calcData.hzF2} Гц</b>) равен <b>${calcData.T2} мкс</b>.</p>` +
+    `<p>2. При скважности <b>${calcData.duty}%</b> фаза накачки длится <b>${calcData.tau} мкс</b>.</p>` +
+    `<p>3. Внутри импульса укладывается <b>${calcData.waves.toFixed(2)} периодов</b> высокой частоты <b>${calcData.khzF1} кГц</b>.</p>` +
+    `<p>Статус коммутации: ${statusHtml}</p>`;
+}
+
+function setText(id, val) {
+  document.getElementById(id).textContent = val;
+}
+
+function clearResults(msg) {
+  setText('kpiT2', '—');
+  setText('kpiTau', '—');
+  setText('kpiT1', '—');
+  setText('kpiRatio', '—');
+  const res = document.getElementById('results');
+  res.className = 'result-card err';
+  res.innerHTML = `<span class="status-err">${msg}</span>`;
+  calcData = { valid: false };
+  lastWave = null;
+  if (document.getElementById('conclusionBox').classList.contains('open')) buildTextConclusion();
+  drawWave(null);
+}
+
+function calculate(skipSave) {
+  const rawF2 = parseFloat(document.getElementById('freqF2').value);
+  const rawF1 = parseFloat(document.getElementById('freqF1').value);
+  const D = parseFloat(document.getElementById('duty').value);
+  const N = Math.max(1, parseInt(document.getElementById('targetWaves').value, 10) || 1);
+  const isZoomed = document.getElementById('zoomCheck').checked;
+
+  if (!Number.isFinite(D) || D <= 0 || D >= 100) {
+    clearResults('Скважность D должна быть строго в диапазоне от 0 до 100 %.');
+    if (!skipSave) saveState();
+    return;
+  }
+
+  const f2 = unitF2 === 'hz' ? rawF2 / 1000 : rawF2; // kHz
+  if (!Number.isFinite(f2) || f2 <= 0) {
+    clearResults('Введите положительную базовую частоту F₂ > 0.');
+    if (!skipSave) saveState();
+    return;
+  }
+
+  const T2 = 1000 / f2; // us
+  const tau = T2 * (D / 100); // us
+  let f1; // kHz
+  let wavesCount;
+
+  if (currentMode === 'F2') {
+    f1 = (1000 * N) / tau; // kHz
+    wavesCount = N;
+    const displayF1 = unitF1 === 'hz' ? f1 * 1000 : f1;
+    const formattedF1 = Number(displayF1.toFixed(3));
+    document.getElementById('freqF1').value = String(formattedF1);
+    syncWidgetSlider('freqF1', String(formattedF1));
+  } else {
+    f1 = unitF1 === 'hz' ? rawF1 / 1000 : rawF1; // kHz
+    if (!Number.isFinite(f1) || f1 <= 0) {
+      clearResults('Введите положительную частоту заполнения F₁ > 0.');
+      if (!skipSave) saveState();
+      return;
+    }
+    wavesCount = tau / (1000 / f1);
+  }
+
+  const T1 = 1000 / f1; // us
+  const ratio = f1 / f2;
+  const remainder = Math.abs(wavesCount - Math.round(wavesCount));
+  const isPerfect = remainder <= 0.005;
+
+  setText('kpiT2', `${T2.toFixed(3)} мкс`);
+  setText('kpiTau', `${tau.toFixed(3)} мкс`);
+  setText('kpiT1', `${T1.toFixed(3)} мкс`);
+  setText('kpiRatio', `1 : ${ratio.toFixed(2)}`);
+
+  const resEl = document.getElementById('results');
+  resEl.className = isPerfect ? 'result-card ok' : 'result-card err';
+  const statusLine = isPerfect
+    ? `<span class="status-ok">Идеальный стык:</span> в импульс укладывается ровно <b>${Math.round(wavesCount)}</b> полных волн.`
+    : `<span class="status-err">Волна обрывается:</span> в импульс входит <b>${wavesCount.toFixed(2)}</b> волн (отклонение ${(remainder).toFixed(3)} периода).`;
+
+  resEl.innerHTML =
+    `<strong>F₂:</strong> ${(f2 * 1000).toFixed(0)} Гц (T₂ = ${T2.toFixed(3)} мкс) · ` +
+    `<strong>τ:</strong> ${tau.toFixed(3)} мкс (D = ${D}%) · ` +
+    `<strong>F₁:</strong> ${f1.toFixed(3)} кГц (T₁ = ${T1.toFixed(3)} мкс)<br>` +
+    statusLine;
+
+  calcData = {
+    valid: true,
+    hzF2: (f2 * 1000).toFixed(0),
+    khzF1: f1.toFixed(3),
+    duty: D,
+    tau: tau.toFixed(3),
+    T2: T2.toFixed(3),
+    waves: wavesCount,
+    perfect: isPerfect
+  };
+  lastWave = { f2, f1, T2, tau, isZoomed };
+
+  if (document.getElementById('conclusionBox').classList.contains('open')) {
+    buildTextConclusion();
+  }
+
+  drawWave(lastWave);
+  if (!skipSave) saveState();
+}
+
+function drawWave(wave) {
+  const canvas = document.getElementById('waveChart');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(260, Math.round(canvas.clientWidth || 720));
+  const h = Math.max(180, Math.round(canvas.clientHeight || 270));
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const grid = getCssVar('--grid-line', '#1e293b');
+  const tick = getCssVar('--tick-color', '#94a3b8');
+  const accent = getCssVar('--accent', '#38bdf8');
+  const accentSoft = getCssVar('--accent-soft', 'rgba(56, 189, 248, 0.16)');
+  const amber = getCssVar('--amber', '#fbbf24');
+
+  const padL = 44;
+  const padR = 18;
+  const padT = 18;
+  const padB = 34;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const yMin = -1.15;
+  const yMax = 1.15;
+  const toY = (v) => padT + ((yMax - v) / (yMax - yMin)) * plotH;
+
+  // Horizontal grid
+  ctx.strokeStyle = grid;
+  ctx.lineWidth = 1;
+  ctx.fillStyle = tick;
+  ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  [-1, -0.5, 0, 0.5, 1].forEach((yv) => {
+    const py = Math.round(toY(yv)) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(padL, py);
+    ctx.lineTo(w - padR, py);
+    ctx.stroke();
+    ctx.fillText(yv.toFixed(1), padL - 6, py);
+  });
+
+  if (!wave) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Нет корректных параметров для графика', padL + plotW / 2, padT + plotH / 2);
+    return;
+  }
+
+  const { f1, T2, tau, isZoomed } = wave;
+  const xMax = isZoomed ? Math.min(T2, tau * 1.1) : T2;
+  const toX = (t) => padL + (t / xMax) * plotW;
+
+  // Vertical grid (5 divisions)
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (let i = 0; i <= 5; i++) {
+    const tv = (xMax * i) / 5;
+    const px = Math.round(toX(tv)) + 0.5;
+    ctx.strokeStyle = grid;
+    ctx.beginPath();
+    ctx.moveTo(px, padT);
+    ctx.lineTo(px, h - padB);
+    ctx.stroke();
+    ctx.fillStyle = tick;
+    ctx.fillText(tv >= 100 ? tv.toFixed(0) : tv.toFixed(1), px, h - padB + 6);
+  }
+  ctx.textAlign = 'right';
+  ctx.fillText('мкс', w - padR, h - 14);
+
+  const tauX = toX(Math.min(tau, xMax));
+  const y0 = toY(0);
+  const y1 = toY(1);
+  const yNeg1 = toY(-1);
+
+  // Carrier burst F1
+  const cyclesInPulse = tau * (f1 / 1000);
+  if (cyclesInPulse > 140) {
+    // High density: shaded envelope so canvas stays clean and fast
+    ctx.fillStyle = accentSoft;
+    ctx.fillRect(padL, y1, Math.max(1, tauX - padL), yNeg1 - y1);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(padL, y1, Math.max(1, tauX - padL), yNeg1 - y1);
+    ctx.fillStyle = tick;
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(`≈ ${cyclesInPulse.toFixed(1)} циклов F₁ (включите Zoom или уменьшите F₁/F₂)`, padL + 8, y1 + 8);
+  } else {
+    const samples = Math.max(800, Math.min(3600, Math.round(Math.max(cyclesInPulse, 1) * 48)));
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let i = 0; i <= samples; i++) {
+      const t = (i / samples) * xMax;
+      const val = t <= tau ? Math.sin(2 * Math.PI * (f1 / 1000) * t) : 0;
+      const px = toX(t);
+      const py = toY(val);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  // Gate envelope F2 (dashed amber)
+  ctx.save();
+  ctx.strokeStyle = amber;
+  ctx.lineWidth = 1.8;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.moveTo(padL, y1);
+  ctx.lineTo(tauX, y1);
+  if (tau < xMax) {
+    ctx.lineTo(tauX, y0);
+    ctx.lineTo(w - padR, y0);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function saveState() {
+  try {
+    const data = {
+      mode: currentMode,
+      freqF2: document.getElementById('freqF2').value,
+      unitF2,
+      freqF1: document.getElementById('freqF1').value,
+      unitF1,
+      duty: document.getElementById('duty').value,
+      targetWaves: document.getElementById('targetWaves').value,
+      zoom: document.getElementById('zoomCheck').checked,
+      theme: document.documentElement.getAttribute('data-theme') || 'dark'
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch (_) {}
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return;
+    if (p.theme === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+      document.getElementById('themeBtn').textContent = 'Ночь';
+    }
+    if (p.unitF2 === 'hz' || p.unitF2 === 'khz') setUnit('F2', p.unitF2, true);
+    if (p.unitF1 === 'hz' || p.unitF1 === 'khz') setUnit('F1', p.unitF1, true);
+    if (p.freqF2 != null) {
+      document.getElementById('freqF2').value = String(p.freqF2);
+      syncWidgetSlider('freqF2', p.freqF2);
+    }
+    if (p.freqF1 != null) {
+      document.getElementById('freqF1').value = String(p.freqF1);
+      syncWidgetSlider('freqF1', p.freqF1);
+    }
+    if (p.duty != null) {
+      document.getElementById('duty').value = String(p.duty);
+      syncWidgetSlider('duty', p.duty);
+    }
+    if (p.targetWaves != null) {
+      document.getElementById('targetWaves').value = String(p.targetWaves);
+      syncWidgetSlider('targetWaves', p.targetWaves);
+    }
+    if (typeof p.zoom === 'boolean') document.getElementById('zoomCheck').checked = p.zoom;
+    currentMode = p.mode === 'F2' ? 'F2' : 'F1';
+  } catch (_) {}
+}
+
+function resetDefaults() {
+  setUnit('F2', DEFAULTS.unitF2, true);
+  setUnit('F1', DEFAULTS.unitF1, true);
+  document.getElementById('freqF2').value = DEFAULTS.freqF2;
+  document.getElementById('freqF1').value = DEFAULTS.freqF1;
+  document.getElementById('duty').value = DEFAULTS.duty;
+  document.getElementById('targetWaves').value = DEFAULTS.targetWaves;
+  document.getElementById('zoomCheck').checked = DEFAULTS.zoom;
+  syncWidgetSlider('freqF2', DEFAULTS.freqF2);
+  syncWidgetSlider('freqF1', DEFAULTS.freqF1);
+  syncWidgetSlider('duty', DEFAULTS.duty);
+  syncWidgetSlider('targetWaves', DEFAULTS.targetWaves);
+  setMode(DEFAULTS.mode);
+}
+
+window.addEventListener('resize', () => drawWave(lastWave));
+loadState();
+setMode(currentMode, true);
+</script>
+</body>
+</html>

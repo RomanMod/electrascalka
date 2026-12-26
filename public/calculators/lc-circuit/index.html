@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LC-контур и резонанс — Калькулятор</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --surface: #0d1526;
+    --surface-2: #111c33;
+    --border: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #f59e0b;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --err: #f87171;
+    --input-bg: #09101f;
+  }
+  [data-theme="light"] {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-2: #d97706;
+    --ok: #059669;
+    --warn: #b45309;
+    --err: #dc2626;
+    --input-bg: #f8fafc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    line-height: 1.45;
+  }
+  .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 18px 20px 36px; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 20px;
+  }
+  header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
+  .header-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  button, select, input { font-family: inherit; }
+  .btn {
+    padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-size: 0.84rem; cursor: pointer;
+    transition: border-color 0.15s, color 0.15s, background 0.15s; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-active { border-color: var(--accent); background: rgba(56,189,248,0.12); color: var(--accent); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: minmax(300px, 410px) 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 18px;
+  }
+  .panel h2 { margin: 0 0 12px; font-size: 0.96rem; font-weight: 600; color: var(--text); }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px; }
+  .seg .btn { text-align: center; padding: 8px 6px; }
+  .field { margin-bottom: 12px; }
+  .field label { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
+  .row { display: grid; grid-template-columns: 1fr 94px; gap: 8px; }
+  input[type="number"], select {
+    width: 100%; padding: 9px 10px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--input-bg); color: var(--text); font-size: 0.92rem;
+    font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums;
+  }
+  input[type="number"]:disabled { opacity: 0.55; cursor: not-allowed; }
+  input[type="number"]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .presets .btn { padding: 5px 9px; font-size: 0.78rem; }
+  .hero-res {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px;
+  }
+  .hero-label { font-size: 0.76rem; color: var(--muted); margin-bottom: 4px; }
+  .hero-val { font-size: 1.9rem; font-weight: 700; color: var(--accent); }
+  .hero-unit { font-size: 0.95rem; color: var(--muted); font-weight: 500; margin-left: 6px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+  @media (max-width: 560px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 11px 12px;
+  }
+  .kpi-k { font-size: 0.74rem; color: var(--muted); }
+  .kpi-v { font-size: 1.05rem; font-weight: 600; margin-top: 2px; }
+  .divider { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
+  .note { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
+  .warn { font-size: 0.82rem; color: var(--warn); margin-top: 8px; }
+  .svg-box {
+    display: flex; align-items: center; justify-content: center;
+    background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px; margin-top: 12px;
+  }
+  .shift-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>LC-контур и резонанс</h1>
+      <div class="header-sub">Расчёт Томсона f = 1 / (2π√LC), волновое сопротивление, добротность Q и сдвиг частоты</div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="themeBtn" onclick="toggleTheme()">День</button>
+      <button type="button" class="btn" onclick="goHome()">← На главную</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Что вычислять</h2>
+      <div class="seg" role="tablist" aria-label="Режим расчёта">
+        <button type="button" class="btn btn-active" id="modeF" onclick="setMode('f')">Частота f</button>
+        <button type="button" class="btn" id="modeL" onclick="setMode('L')">Индуктивность L</button>
+        <button type="button" class="btn" id="modeC" onclick="setMode('C')">Ёмкость C</button>
+      </div>
+
+      <div class="field">
+        <label for="valL"><span>Индуктивность L</span><span id="hintL"></span></label>
+        <div class="row">
+          <input type="number" id="valL" value="25" min="0.0001" step="any" oninput="calc()">
+          <select id="unitL" onchange="calc()">
+            <option value="1e-9">нГн</option>
+            <option value="1e-6" selected>мкГн</option>
+            <option value="1e-3">мГн</option>
+            <option value="1">Гн</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="valC"><span>Ёмкость C</span><span id="hintC"></span></label>
+        <div class="row">
+          <input type="number" id="valC" value="6.33" min="0.0001" step="any" oninput="calc()">
+          <select id="unitC" onchange="calc()">
+            <option value="1e-12">пФ</option>
+            <option value="1e-9" selected>нФ</option>
+            <option value="1e-6">мкФ</option>
+            <option value="1e-3">мФ</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="valF"><span>Частота f</span><span id="hintF"></span></label>
+        <div class="row">
+          <input type="number" id="valF" value="400" min="0.0001" step="any" oninput="calc()">
+          <select id="unitF" onchange="calc()">
+            <option value="1">Гц</option>
+            <option value="1e3" selected>кГц</option>
+            <option value="1e6">МГц</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="valR"><span>Сопротивление потерь контура R (Ом, необязательно)</span></label>
+        <input type="number" id="valR" value="1.5" min="0" step="0.1" oninput="calc()">
+      </div>
+
+      <div class="presets">
+        <button type="button" class="btn" onclick="applyPreset('L', 15000, '1e-6', 10.5, '1e-12', 400, '1e3', 80)">Тесла ~400 кГц</button>
+        <button type="button" class="btn" onclick="applyPreset('C', 25, '1e-6', 6.33, '1e-9', 400, '1e3', 1.2)">Первичка DRSSTC</button>
+        <button type="button" class="btn" onclick="applyPreset('f', 100, '1e-6', 100, '1e-12', 1592, '1e3', 5)">Радиоконтур 1.6 МГц</button>
+      </div>
+
+      <hr class="divider">
+      <h2>Проверка сдвига при добавлении ΔC или ΔL</h2>
+      <div class="shift-grid">
+        <div class="field">
+          <label for="deltaC"><span>ΔC (в ед. выше)</span></label>
+          <input type="number" id="deltaC" value="0" step="any" oninput="calc()">
+        </div>
+        <div class="field">
+          <label for="deltaL"><span>ΔL (в ед. выше)</span></label>
+          <input type="number" id="deltaL" value="0" step="any" oninput="calc()">
+        </div>
+      </div>
+      <div id="shiftOut" class="note mono"></div>
+    </section>
+
+    <section class="panel">
+      <div class="hero-res">
+        <div class="hero-label" id="heroLabel">Резонансная частота контура</div>
+        <div class="mono"><span class="hero-val" id="heroVal">—</span><span class="hero-unit" id="heroUnit"></span></div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-k">Реактивное X_L = X_C</div><div class="kpi-v mono" id="outX">—</div></div>
+        <div class="kpi"><div class="kpi-k">Волновое Z₀ = √(L/C)</div><div class="kpi-v mono" id="outZ0">—</div></div>
+        <div class="kpi"><div class="kpi-k">Добротность Q</div><div class="kpi-v mono" id="outQ">—</div></div>
+        <div class="kpi"><div class="kpi-k">Полоса Δf (−3 дБ)</div><div class="kpi-v mono" id="outBW">—</div></div>
+        <div class="kpi"><div class="kpi-k">Период T = 1/f</div><div class="kpi-v mono" id="outT">—</div></div>
+        <div class="kpi"><div class="kpi-k">Длина волны λ / (λ/4)</div><div class="kpi-v mono" id="outLam">—</div></div>
+      </div>
+
+      <div id="warnBox" class="warn"></div>
+
+      <div class="svg-box" id="svgBox">
+        <svg viewBox="0 0 420 150" width="100%" style="max-width:420px; height:auto;" aria-label="Схема LC-контура">
+          <line x1="56" y1="32" x2="364" y2="32" stroke="currentColor" stroke-width="2" opacity="0.65"/>
+          <line x1="56" y1="118" x2="364" y2="118" stroke="currentColor" stroke-width="2" opacity="0.65"/>
+          <!-- Inductor -->
+          <path d="M90 32 L90 48 C108 48 108 62 90 62 C108 62 108 76 90 76 C108 76 108 90 90 90 C108 90 108 104 90 104 L90 118" fill="none" stroke="#f59e0b" stroke-width="2.6" stroke-linecap="round"/>
+          <text id="svgL" x="122" y="79" fill="#f59e0b" font-size="13" font-family="ui-monospace, monospace">L</text>
+          <!-- Capacitor -->
+          <line x1="255" y1="32" x2="255" y2="68" stroke="#38bdf8" stroke-width="2.2"/>
+          <line x1="230" y1="68" x2="280" y2="68" stroke="#38bdf8" stroke-width="3"/>
+          <line x1="230" y1="82" x2="280" y2="82" stroke="#38bdf8" stroke-width="3"/>
+          <line x1="255" y1="82" x2="255" y2="118" stroke="#38bdf8" stroke-width="2.2"/>
+          <text id="svgC" x="292" y="79" fill="#38bdf8" font-size="13" font-family="ui-monospace, monospace">C</text>
+          <!-- Frequency badge -->
+          <text id="svgF" x="210" y="20" text-anchor="middle" fill="currentColor" font-size="13" font-family="ui-monospace, monospace">f₀ = —</text>
+          <text id="svgZ" x="210" y="139" text-anchor="middle" fill="#94a3b8" font-size="11.5" font-family="ui-monospace, monospace">Z₀ = —</text>
+        </svg>
+      </div>
+      <div class="note">
+        Формулы: <span class="mono">f = 1/(2π√LC)</span>, <span class="mono">X_L = 2πfL</span>, <span class="mono">Z₀ = √(L/C)</span>, <span class="mono">Q = X_L / R</span>.
+        Удобно проверять, как добавленный шар или паразитная ёмкость сдвигают резонанс через поля ΔC и ΔL.
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const KEY = 'lab_lc_circuit_v1';
+const C_LIGHT = 299792458;
+let solveMode = 'f';
+
+function goHome() {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'COIL_SWITCH_MODULE', moduleId: 'home' }, window.location.origin);
+  } else {
+    window.location.href = '/';
+  }
+}
+
+function toggleTheme() {
+  const html = document.documentElement;
+  const light = html.getAttribute('data-theme') === 'light';
+  html.setAttribute('data-theme', light ? 'dark' : 'light');
+  document.getElementById('themeBtn').textContent = light ? 'День' : 'Ночь';
+  save();
+}
+
+function fmtSmart(v, units) {
+  if (!Number.isFinite(v) || v <= 0) return '—';
+  for (const [scale, label] of units) {
+    if (v >= scale * 0.999) return (v / scale).toFixed(v / scale >= 100 ? 1 : v / scale >= 10 ? 2 : 3) + ' ' + label;
+  }
+  const [s, l] = units[units.length - 1];
+  return (v / s).toFixed(3) + ' ' + l;
+}
+
+const U_F = [[1e9,'ГГц'],[1e6,'МГц'],[1e3,'кГц'],[1,'Гц']];
+const U_L = [[1,'Гн'],[1e-3,'мГн'],[1e-6,'мкГн'],[1e-9,'нГн']];
+const U_C = [[1e-3,'мФ'],[1e-6,'мкФ'],[1e-9,'нФ'],[1e-12,'пФ']];
+const U_O = [[1e6,'МОм'],[1e3,'кОм'],[1,'Ом']];
+const U_T = [[1,'с'],[1e-3,'мс'],[1e-6,'мкс'],[1e-9,'нс']];
+const U_M = [[1000,'км'],[1,'м'],[0.01,'см']];
+
+function setMode(m) {
+  solveMode = m;
+  ['f','L','C'].forEach(k => {
+    document.getElementById('mode' + k.toUpperCase()).classList.toggle('btn-active', k === m);
+    document.getElementById('val' + k.toUpperCase()).disabled = (k === m);
+    document.getElementById('hint' + k.toUpperCase()).textContent = k === m ? 'вычисляется' : '';
+  });
+  calc();
+}
+
+function applyPreset(mode, l, ul, c, uc, f, uf, r) {
+  document.getElementById('valL').value = l;
+  document.getElementById('unitL').value = ul;
+  document.getElementById('valC').value = c;
+  document.getElementById('unitC').value = uc;
+  document.getElementById('valF').value = f;
+  document.getElementById('unitF').value = uf;
+  document.getElementById('valR').value = r;
+  document.getElementById('deltaC').value = 0;
+  document.getElementById('deltaL').value = 0;
+  setMode(mode);
+}
+
+function num(id) {
+  const v = parseFloat(document.getElementById(id).value);
+  return Number.isFinite(v) ? v : NaN;
+}
+
+function calc() {
+  const uL = parseFloat(document.getElementById('unitL').value) || 1e-6;
+  const uC = parseFloat(document.getElementById('unitC').value) || 1e-9;
+  const uF = parseFloat(document.getElementById('unitF').value) || 1e3;
+  let L = num('valL') * uL;
+  let C = num('valC') * uC;
+  let f = num('valF') * uF;
+  const R = Math.max(0, num('valR') || 0);
+  const dC = num('deltaC') || 0;
+  const dL = num('deltaL') || 0;
+
+  const warn = [];
+  if (solveMode === 'f') {
+    if (!(L > 0 && C > 0)) { setEmpty('Введите положительные L и C'); return; }
+    f = 1 / (2 * Math.PI * Math.sqrt(L * C));
+    document.getElementById('valF').value = (f / uF).toFixed(f / uF >= 100 ? 2 : 4);
+    document.getElementById('heroLabel').textContent = 'Резонансная частота контура';
+    const [val, unit] = fmtSmart(f, U_F).split(' ');
+    document.getElementById('heroVal').textContent = val;
+    document.getElementById('heroUnit').textContent = unit;
+  } else if (solveMode === 'L') {
+    if (!(f > 0 && C > 0)) { setEmpty('Введите положительные f и C'); return; }
+    L = 1 / (Math.pow(2 * Math.PI * f, 2) * C);
+    document.getElementById('valL').value = (L / uL).toFixed(L / uL >= 100 ? 2 : 4);
+    document.getElementById('heroLabel').textContent = 'Необходимая индуктивность L';
+    const [val, unit] = fmtSmart(L, U_L).split(' ');
+    document.getElementById('heroVal').textContent = val;
+    document.getElementById('heroUnit').textContent = unit;
+  } else {
+    if (!(f > 0 && L > 0)) { setEmpty('Введите положительные f и L'); return; }
+    C = 1 / (Math.pow(2 * Math.PI * f, 2) * L);
+    document.getElementById('valC').value = (C / uC).toFixed(C / uC >= 100 ? 2 : 4);
+    document.getElementById('heroLabel').textContent = 'Необходимая ёмкость C';
+    const [val, unit] = fmtSmart(C, U_C).split(' ');
+    document.getElementById('heroVal').textContent = val;
+    document.getElementById('heroUnit').textContent = unit;
+  }
+
+  const X = 2 * Math.PI * f * L;
+  const Z0 = Math.sqrt(L / C);
+  const Q = R > 0 ? X / R : Infinity;
+  const BW = Number.isFinite(Q) && Q > 0 ? f / Q : 0;
+  const T = 1 / f;
+  const lam = C_LIGHT / f;
+
+  document.getElementById('outX').textContent = fmtSmart(X, U_O);
+  document.getElementById('outZ0').textContent = fmtSmart(Z0, U_O);
+  document.getElementById('outQ').textContent = Number.isFinite(Q) ? Q.toFixed(Q >= 100 ? 0 : 1) : '∞';
+  document.getElementById('outBW').textContent = BW > 0 ? fmtSmart(BW, U_F) : '—';
+  document.getElementById('outT').textContent = fmtSmart(T, U_T);
+  document.getElementById('outLam').textContent = fmtSmart(lam, U_M) + ' / ' + fmtSmart(lam / 4, U_M);
+
+  document.getElementById('svgL').textContent = 'L = ' + fmtSmart(L, U_L);
+  document.getElementById('svgC').textContent = 'C = ' + fmtSmart(C, U_C);
+  document.getElementById('svgF').textContent = 'f₀ = ' + fmtSmart(f, U_F);
+  document.getElementById('svgZ').textContent = 'Z₀ = ' + fmtSmart(Z0, U_O) + (Number.isFinite(Q) ? ' · Q = ' + Q.toFixed(1) : '');
+
+  if (Number.isFinite(Q) && Q < 3) warn.push('Низкая добротность Q < 3 — резонанс будет очень размытым.');
+  if (f > 100e6) warn.push('Выше 100 МГц сильно влияют паразитные индуктивности выводов и ёмкость монтажа.');
+  document.getElementById('warnBox').textContent = warn.join(' ');
+
+  const shiftEl = document.getElementById('shiftOut');
+  if (dC !== 0 || dL !== 0) {
+    const L2 = L + dL * uL;
+    const C2 = C + dC * uC;
+    if (L2 > 0 && C2 > 0) {
+      const f2 = 1 / (2 * Math.PI * Math.sqrt(L2 * C2));
+      const df = f2 - f;
+      const pct = (df / f) * 100;
+      shiftEl.textContent = `Новая частота: ${fmtSmart(f2, U_F)} (${df >= 0 ? '+' : '−'}${fmtSmart(Math.abs(df), U_F)}, ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)`;
+    } else {
+      shiftEl.textContent = 'Сдвиг выводит L или C в ноль / минус.';
+    }
+  } else {
+    shiftEl.textContent = 'Укажите ΔC или ΔL, чтобы увидеть, куда уйдёт резонанс.';
+  }
+  save();
+}
+
+function setEmpty(msg) {
+  document.getElementById('heroVal').textContent = '—';
+  document.getElementById('heroUnit').textContent = '';
+  document.getElementById('warnBox').textContent = msg;
+  ['outX','outZ0','outQ','outBW','outT','outLam'].forEach(id => document.getElementById(id).textContent = '—');
+}
+
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({
+      theme: document.documentElement.getAttribute('data-theme') || 'dark',
+      mode: solveMode,
+      valL: document.getElementById('valL').value,
+      unitL: document.getElementById('unitL').value,
+      valC: document.getElementById('valC').value,
+      unitC: document.getElementById('unitC').value,
+      valF: document.getElementById('valF').value,
+      unitF: document.getElementById('unitF').value,
+      valR: document.getElementById('valR').value,
+      deltaC: document.getElementById('deltaC').value,
+      deltaL: document.getElementById('deltaL').value
+    }));
+  } catch (_) {}
+}
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return;
+    if (p.theme === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+      document.getElementById('themeBtn').textContent = 'Ночь';
+    }
+    ['valL','unitL','valC','unitC','valF','unitF','valR','deltaC','deltaL'].forEach(k => {
+      if (p[k] != null) document.getElementById(k).value = String(p[k]);
+    });
+    if (p.mode === 'f' || p.mode === 'L' || p.mode === 'C') solveMode = p.mode;
+  } catch (_) {}
+}
+
+load();
+setMode(solveMode);
+</script>
+</body>
+</html>

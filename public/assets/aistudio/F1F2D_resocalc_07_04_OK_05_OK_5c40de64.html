@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Мониторинг волн и спектра (F1/F2)</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <style>
+        :root {
+            --bg-body: #121212;
+            --bg-container: #1e1e1e;
+            --bg-panel: #18181a;
+            --bg-display: #000;
+            --bg-btn: #252526;
+            --border: #2d2d30;
+            --text-main: #e0e0e0;
+            --text-display: #fff;
+            --text-muted: #888;
+        }
+
+        [data-theme="light"] {
+            --bg-body: #f4f4f7;
+            --bg-container: #ffffff;
+            --bg-panel: #f0f0f4;
+            --bg-display: #ffffff;
+            --bg-btn: #e4e4e7;
+            --border: #d4d4d8;
+            --text-main: #1c1c1f;
+            --text-display: #000;
+            --text-muted: #666;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-body);
+            color: var(--text-main);
+            padding: 15px;
+            margin: 0;
+            transition: background-color 0.2s, color 0.2s;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: var(--bg-container);
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.15);
+        }
+        
+        .header-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+        
+        .theme-btn {
+            background: var(--bg-btn);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .controls-wrapper {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .controls-wrapper > div {
+            flex: 1;
+            min-width: 320px;
+        }
+        
+        .control-panel {
+            background: var(--bg-panel);
+            border-radius: 6px;
+            padding: 12px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            border: 1px solid var(--border);
+            justify-content: space-between;
+        }
+        
+        .panel-title {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-bottom: 5px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .left-side {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            flex: 1;
+        }
+        
+        .value-input-direct {
+            font-size: 24px;
+            font-weight: bold;
+            color: var(--text-display);
+            background: var(--bg-display);
+            border: 1px solid var(--border);
+            width: 100%;
+            text-align: center;
+            padding: 6px 0;
+            border-radius: 4px;
+            margin-bottom: 8px;
+            font-family: monospace;
+            letter-spacing: 1px;
+            outline: none;
+            box-sizing: border-box;
+        }
+        .value-input-direct:focus { border-color: #007acc; }
+        
+        .value-input-direct::-webkit-outer-spin-button,
+        .value-input-direct::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        .value-input-direct[type=number] { -moz-appearance: textfield; }
+        
+        .slider-input { width: 100%; cursor: pointer; }
+        .right-side { display: flex; flex-direction: column; gap: 6px; }
+        .btn-row { display: flex; gap: 6px; }
+        
+        .step-btn {
+            background: var(--bg-btn);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 6px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: monospace;
+            font-size: 13px;
+            font-weight: bold;
+            min-width: 52px;
+            text-align: center;
+        }
+        .step-btn:hover { opacity: 0.8; }
+        .btn-blue { color: #3794ff; }
+        .btn-light-blue { color: #569cd6; }
+
+        .info-action-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        #status {
+            font-family: monospace;
+            font-size: 14px;
+            line-height: 1.4;
+            padding: 10px 15px;
+            border-radius: 4px;
+            background: var(--bg-panel);
+            border-left: 5px solid var(--border);
+            flex: 1;
+        }
+        
+        .match { border-left-color: #4caf50 !important; color: #4caf50; }
+        .mismatch { border-left-color: #f44336 !important; color: #f44336; }
+        
+        .sync-btn {
+            background: #007acc;
+            border: none;
+            color: white;
+            padding: 12px 24px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            white-space: nowrap;
+        }
+
+        .charts-grid { display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 25px; }
+        .canvas-container { position: relative; flex: 1; min-width: 340px; height: 400px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header-row">
+        <h2>Мониторинг волн и спектра Фурье (F1/F2)</h2>
+        <button class="theme-btn" id="themeBtn">День / Ночь</button>
+    </div>
+    
+    <div class="controls-wrapper">
+        <!-- Блок F2 -->
+        <div>
+            <div class="panel-title">Частота F2 (кГц)</div>
+            <div class="control-panel">
+                <div class="left-side">
+                    <input type="number" id="f2-num" class="value-input-direct" step="0.01">
+                    <input type="range" id="f2-slider" class="slider-input" min="0.01" max="5000" step="0.01">
+                </div>
+                <div class="right-side">
+                    <div class="btn-row">
+                        <button class="step-btn" id="f2-p1">+1</button>
+                        <button class="step-btn btn-light-blue" id="f2-p01">+0.1</button>
+                        <button class="step-btn btn-blue" id="f2-p001">+.01</button>
+                    </div>
+                    <div class="btn-row">
+                        <button class="step-btn" id="f2-m1">-1</button>
+                        <button class="step-btn btn-light-blue" id="f2-m01">-0.1</button>
+                        <button class="step-btn btn-blue" id="f2-m001">-.01</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Блок D -->
+        <div>
+            <div class="panel-title">Скважность D (%)</div>
+            <div class="control-panel">
+                <div class="left-side">
+                    <input type="number" id="d-num" class="value-input-direct" step="0.01">
+                    <input type="range" id="d-slider" class="slider-input" min="0.01" max="99" step="0.01">
+                </div>
+                <div class="right-side">
+                    <div class="btn-row">
+                        <button class="step-btn" id="d-p1">+1</button>
+                        <button class="step-btn btn-light-blue" id="d-p01">+0.1</button>
+                        <button class="step-btn btn-blue" id="d-p001">+.01</button>
+                    </div>
+                    <div class="btn-row">
+                        <button class="step-btn" id="d-m1">-1</button>
+                        <button class="step-btn btn-light-blue" id="d-m01">-0.1</button>
+                        <button class="step-btn btn-blue" id="d-m001">-.01</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="info-action-row">
+        <div id="status">Расчет...</div>
+        <button class="sync-btn" id="syncBtn">Свести автоматически</button>
+    </div>
+
+    <div class="charts-grid">
+        <div class="canvas-container"><canvas id="oscilloChart"></canvas></div>
+        <div class="canvas-container"><canvas id="spectrumChart"></canvas></div>
+    </div>
+</div>
+
+<script>
+    const f2Slider = document.getElementById('f2-slider');
+    const dSlider = document.getElementById('d-slider');
+    const f2NumInput = document.getElementById('f2-num');
+    const dNumInput = document.getElementById('d-num');
+    const syncBtn = document.getElementById('syncBtn');
+    const themeBtn = document.getElementById('themeBtn');
+    const statusDiv = document.getElementById('status');
+    const ctxOscillo = document.getElementById('oscilloChart').getContext('2d');
+    const ctxSpectrum = document.getElementById('spectrumChart').getContext('2d');
+
+    let oscilloChart, spectrumChart;
+
+    // Стейт (строго числовой формат)
+    let state = { f2: 100.00, d: 25.00 };
+
+    // Синхронизация стейта с UI
+    function syncUiFromState(skipInputId = null) {
+        f2Slider.value = state.f2;
+        dSlider.value = state.d;
+
+        if (skipInputId !== 'f2') f2NumInput.value = state.f2.toFixed(2);
+        if (skipInputId !== 'd') dNumInput.value = state.d.toFixed(2);
+
+        updateCharts();
+    }
+
+    // Изменение стейта кнопками
+    function modifyStateValue(param, step) {
+        let beforeVal = state[param];
+        state[param] = parseFloat((beforeVal + step).toFixed(4));
+        
+        if (param === 'f2') {
+            if (state.f2 < 0.01) state.f2 = 0.01;
+            if (state.f2 > 5000) state.f2 = 5000;
+        }
+        if (param === 'd') {
+            if (state.d < 0.01) state.d = 0.01;
+            if (state.d > 99) state.d = 99;
+        }
+        
+        syncUiFromState();
+    }
+
+    // Обработчики кнопок шагов
+    document.getElementById('f2-p1').addEventListener('click', () => modifyStateValue('f2', 1));
+    document.getElementById('f2-p01').addEventListener('click', () => modifyStateValue('f2', 0.1));
+    document.getElementById('f2-p001').addEventListener('click', () => modifyStateValue('f2', 0.01));
+    document.getElementById('f2-m1').addEventListener('click', () => modifyStateValue('f2', -1));
+    document.getElementById('f2-m01').addEventListener('click', () => modifyStateValue('f2', -0.1));
+    document.getElementById('f2-m001').addEventListener('click', () => modifyStateValue('f2', -0.01));
+
+    document.getElementById('d-p1').addEventListener('click', () => modifyStateValue('d', 1));
+    document.getElementById('d-p01').addEventListener('click', () => modifyStateValue('d', 0.1));
+    document.getElementById('d-p001').addEventListener('click', () => modifyStateValue('d', 0.01));
+    document.getElementById('d-m1').addEventListener('click', () => modifyStateValue('d', -1));
+    document.getElementById('d-m01').addEventListener('click', () => modifyStateValue('d', -0.1));
+    document.getElementById('d-m001').addEventListener('click', () => modifyStateValue('d', -0.01));
+
+    // Ввод с клавиатуры
+    f2NumInput.addEventListener('input', () => {
+        let parsed = parseFloat(f2NumInput.value);
+        if (!isNaN(parsed)) {
+            state.f2 = parsed;
+            syncUiFromState('f2');
+        }
+    });
+
+    dNumInput.addEventListener('input', () => {
+        let parsed = parseFloat(dNumInput.value);
+        if (!isNaN(parsed)) {
+            state.d = parsed;
+            syncUiFromState('d');
+        }
+    });
+
+    // Изменение слайдеров
+    f2Slider.addEventListener('input', () => {
+        state.f2 = parseFloat(f2Slider.value);
+        syncUiFromState();
+    });
+    dSlider.addEventListener('input', () => {
+        state.d = parseFloat(dSlider.value);
+        syncUiFromState();
+    });
+
+    // Автосведение
+    syncBtn.addEventListener('click', () => {
+        let dFraction = state.d / 100.0;
+        let idealN = Math.round(1 / (2 * dFraction));
+        if (idealN < 1) idealN = 1; 
+        state.d = parseFloat(((1 / (2 * idealN)) * 100).toFixed(4));
+        syncUiFromState(); 
+    });
+
+    // Переключение темы
+    themeBtn.addEventListener('click', () => {
+        const currentTheme = document.documentElement.getAttribute('data-theme');
+        const newTheme = (currentTheme === 'light') ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', newTheme);
+        const gridColor = (newTheme === 'light') ? '#e4e4e7' : '#2d2d30';
+        const textColor = (newTheme === 'light') ? '#1c1c1f' : '#aaa';
+        const legendColor = (newTheme === 'light') ? '#000' : '#fff';
+        
+        [oscilloChart, spectrumChart].forEach(chart => {
+            chart.options.scales.x.grid.color = gridColor;
+            chart.options.scales.y.grid.color = gridColor;
+            chart.options.scales.x.title.color = textColor;
+            chart.options.scales.y.title.color = textColor;
+            if (chart.options.scales.x.ticks) chart.options.scales.x.ticks.color = textColor;
+            if (chart.options.scales.y.ticks) chart.options.scales.y.ticks.color = textColor;
+            chart.options.plugins.legend.labels.color = legendColor;
+            chart.update();
+        });
+    });
+
+    function initCharts() {
+        oscilloChart = new Chart(ctxOscillo, {
+            type: 'line',
+            data: { datasets: [] },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                scales: {
+                    x: { type: 'linear', position: 'bottom', grid: { color: '#2d2d30' }, title: { display: true, text: 'Время (мкс)', color: '#aaa' }, ticks: { color: '#aaa' } },
+                    y: { grid: { color: '#2d2d30' }, title: { display: true, text: 'Амплитуда', color: '#aaa' }, min: -1.3, max: 1.5, ticks: { color: '#aaa' } }
+                },
+                plugins: { legend: { labels: { color: '#fff', boxWidth: 15 } } }
+            }
+        });
+
+        spectrumChart = new Chart(ctxSpectrum, {
+            type: 'bar',
+            data: { labels: [], datasets: [] },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                scales: {
+                    x: { grid: { color: '#2d2d30' }, title: { display: true, text: 'Гармоники Спектра', color: '#aaa' }, ticks: { color: '#aaa' } },
+                    y: { grid: { color: '#2d2d30' }, title: { display: true, text: 'Относительная амплитуда гармоники', color: '#aaa' }, min: 0, max: 1.0, ticks: { color: '#aaa' } }
+                },
+                plugins: { legend: { labels: { color: '#fff', boxWidth: 15 } } }
+            }
+        });
+    }
+
+    function updateCharts() {
+        let f2 = state.f2;
+        let d = state.d;
+
+        let dFraction = d / 100.0;
+        let f1 = f2 / (2 * dFraction); 
+        let ratio = f1 / f2;
+        let roundRatio = Math.round(ratio);
+        let isInteger = Math.abs(ratio - roundRatio) < 0.005;
+        
+        if (isInteger) {
+            statusDiv.innerHTML = `<b>F1 = ${f1.toFixed(2)} кГц</b> | Соотношение: 1 к ${roundRatio}<br>✅ Синхронный режим.`;
+            statusDiv.className = "match";
+        } else {
+            statusDiv.innerHTML = `<b>F1 = ${f1.toFixed(2)} кГц</b> | Соотношение: 1 к ${ratio.toFixed(2)}<br>⚠️ Некратное соотношение.`;
+            statusDiv.className = "mismatch";
+        }
+
+        let tMax = 2.0 / f2 * 1000;
+        let points = Math.min(400 * Math.ceil(ratio / 2), 3000); 
+        if (points < 400) points = 400;
+        
+        let tData = [], yF2Data = [], yF1Data = [], yPulseData = [], yVirtualData = [];
+        let periodF2 = 1.0 / f2 * 1000;
+        let pulseWidth = dFraction * periodF2;
+        let virtualWidth = 2 * pulseWidth;
+
+        for (let i = 0; i <= points; i++) {
+            let t = (tMax / points) * i;
+            tData.push(t);
+
+            let yF2 = Math.abs(Math.sin(Math.PI * (t / periodF2)));
+            yF2Data.push({x: t, y: yF2});
+
+            let periodF1 = 1.0 / f1 * 1000;
+            let yF1 = Math.sin(2 * Math.PI * (t / periodF1)) * yF2;
+            yF1Data.push({x: t, y: yF1});
+
+            let localTime = t % periodF2;
+            if (localTime <= pulseWidth) {
+                yPulseData.push({x: t, y: 1.2});
+                yVirtualData.push({x: t, y: 0});
+            } else if (localTime <= virtualWidth) {
+                yPulseData.push({x: t, y: 0});
+                yVirtualData.push({x: t, y: 1.2});
+            } else {
+                yPulseData.push({x: t, y: 0});
+                yVirtualData.push({x: t, y: 0});
+            }
+        }
+
+        oscilloChart.data.datasets = [
+            { label: `Импульс (D=${d.toFixed(2)}%)`, data: yPulseData, borderColor: '#4caf50', backgroundColor: 'rgba(76, 175, 80, 0.15)', fill: true, stepped: true, pointRadius: 0 },
+            { label: 'Виртуальная часть', data: yVirtualData, borderColor: '#ff9800', borderDash: [4, 4], stepped: true, pointRadius: 0, fill: false },
+            { label: `Огибающая F2`, data: yF2Data, borderColor: '#007acc', borderWidth: 2, pointRadius: 0, fill: false },
+            { label: `Волны F1`, data: yF1Data, borderColor: '#9c27b0', borderWidth: 1.5, pointRadius: 0, fill: false }
+        ];
+        oscilloChart.update();
+
+        const maxHarmonics = 16; 
+        let labelsSpec = [];
+        let amplitudesSpec = [];
+        let barColors = [];
+
+        for (let k = 1; k < maxHarmonics; k++) {
+            let currentHarmFreq = k * f2;
+            labelsSpec.push(`k=${k} (${currentHarmFreq.toFixed(0)} кГц)`);
+            
+            let sinc = Math.abs(Math.sin(Math.PI * k * dFraction)) / (Math.PI * k * dFraction);
+            let amp = 2 * dFraction * sinc;
+            amplitudesSpec.push(amp);
+
+            if (isInteger && k === roundRatio) barColors.push('#f44336'); 
+            else barColors.push('#00bcff');
+        }
+
+        spectrumChart.data.labels = labelsSpec;
+        spectrumChart.data.datasets = [{
+            label: 'Распределение энергии импульса',
+            data: amplitudesSpec,
+            backgroundColor: barColors,
+            borderWidth: 0
+        }];
+        spectrumChart.update();
+    }
+
+    initCharts();
+    syncUiFromState();
+</script>
+
+</body>
+</html>

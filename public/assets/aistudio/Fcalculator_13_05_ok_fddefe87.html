@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Синхронизатор F1/F2 — Grid Layout</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg-color: #0c0c0e;
+            --card-bg: #151518;
+            --widget-bg: #1b1b20;
+            --display-bg: #070709;
+            --text-main: #e2e2e9;
+            --text-muted: #848493;
+            --accent: #007ffd;
+            --accent-glow: rgba(0, 127, 253, 0.3);
+            --border: #25252b;
+            --btn-bg: #202025;
+            --btn-hover: #2a2a32;
+        }
+
+        [data-theme="light"] {
+            --bg-color: #edeef2;
+            --card-bg: #ffffff;
+            --widget-bg: #f1f2f5;
+            --display-bg: #e1e3e8;
+            --text-main: #1c1c1f;
+            --text-muted: #656c7b;
+            --accent: #0066cc;
+            --accent-glow: rgba(0, 102, 204, 0.15);
+            --border: #ccd1d9;
+            --btn-bg: #e1e3e8;
+            --btn-hover: #d5d9e0;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background: var(--bg-color); color: var(--text-main); padding: 8px; display: flex; flex-direction: column; align-items: center; transition: background 0.2s, color 0.2s; }
+        
+        .container { max-width: 960px; width: 100%; background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px; box-shadow: 0 8px 25px rgba(0,0,0,0.4); }
+        
+        .header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+        h2 { color: var(--text-main); font-size: 1.1rem; font-weight: 600; letter-spacing: 0.3px; }
+        .theme-toggle { padding: 4px 10px; background: var(--btn-bg); border: 1px solid var(--border); color: var(--text-main); border-radius: 4px; cursor: pointer; font-size: 0.75rem; transition: 0.15s; }
+        .theme-toggle:hover { background: var(--btn-hover); }
+        
+        .mode-selector { display: flex; gap: 6px; margin-bottom: 12px; background: var(--widget-bg); padding: 3px; border-radius: 6px; border: 1px solid var(--border); }
+        .btn { flex: 1; padding: 6px; border: none; background: transparent; color: var(--text-muted); font-weight: bold; border-radius: 4px; cursor: pointer; transition: 0.15s; font-size: 0.75rem; }
+        .btn.active { background: var(--btn-bg); color: var(--accent); border: 1px solid var(--border); }
+        
+        label { display: block; margin-bottom: 4px; font-size: 0.68rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.3px; }
+        
+        /* Сетка 2x2 для блоков управления */
+        .dashboard-grid { 
+            display: grid; 
+            grid-template-columns: 1fr 1fr; 
+            gap: 12px; 
+            margin-bottom: 12px; 
+        }
+        
+        .control-widget {
+            background: var(--widget-bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 6px;
+            display: flex;
+            gap: 6px;
+            align-items: center;
+        }
+        
+        .widget-main {
+            flex: 1.5;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            background: var(--display-bg);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 2px 8px;
+            min-width: 120px;
+        }
+        
+        .display-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 24px;
+        }
+        
+        .display-input {
+            width: 100%;
+            background: transparent;
+            border: none;
+            color: #fff;
+            text-shadow: 0 0 6px var(--accent-glow);
+            font-family: "Courier New", Courier, monospace;
+            font-size: 1.15rem;
+            font-weight: bold;
+            text-align: center;
+            outline: none;
+        }
+        [data-theme="light"] .display-input { color: var(--text-main); text-shadow: none; }
+        
+        .widget-slider {
+            width: 100%;
+            -webkit-appearance: none;
+            background: var(--border);
+            height: 2px;
+            border-radius: 1px;
+            outline: none;
+            margin-top: 1px;
+        }
+        .widget-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent);
+            cursor: pointer;
+        }
+
+        /* Правая сетка шагов: 3 колонки x 2 ряда */
+        .widget-aside {
+            flex: 1.1;
+            display: flex;
+            gap: 4px;
+            align-items: center;
+            min-width: 130px;
+        }
+        
+        .step-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 2px;
+            flex-grow: 1;
+        }
+        
+        .btn-step {
+            background: var(--btn-bg);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 0.65rem;
+            font-weight: bold;
+            height: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: 0.1s;
+        }
+        .btn-step:hover { background: var(--btn-hover); }
+        .btn-step:active { background: var(--accent); color: #fff; }
+        .btn-step.blue-step { color: #4fc3f7; }
+
+        .unit-selector-block {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            width: 32px;
+        }
+        .btn-unit {
+            width: 100%;
+            height: 17px;
+            background: var(--btn-bg);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            font-size: 0.58rem;
+            font-weight: bold;
+            border-radius: 2px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .btn-unit.active {
+            background: var(--accent);
+            color: #fff;
+            border-color: var(--accent);
+        }
+
+        /* Системные элементы внизу */
+        .bottom-controls-row { display: flex; gap: 8px; margin-top: 10px; }
+        
+        .zoom-btn-card { 
+            flex: 1; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            background: var(--widget-bg); 
+            border: 1px solid var(--border); 
+            border-radius: 4px; 
+            height: 32px; 
+            cursor: pointer; 
+            font-size: 0.75rem;
+            font-weight: bold;
+            user-select: none;
+        }
+        .zoom-btn-card input { margin-right: 6px; transform: scale(0.95); cursor: pointer; }
+        
+        .btn-action-mini { 
+            flex: 1; 
+            height: 32px; 
+            border: none; 
+            background: var(--accent); 
+            color: #fff; 
+            font-weight: bold; 
+            font-size: 0.75rem; 
+            border-radius: 4px; 
+            cursor: pointer; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            gap: 4px;
+        }
+
+        .result-card { background: var(--widget-bg); border-left: 3px solid var(--accent); padding: 8px 12px; border-radius: 4px; margin-top: 10px; font-size: 0.8rem; line-height: 1.45; border: 1px solid var(--border); border-left-width: 3px; }
+        .conclusion-panel { background: var(--widget-bg); border: 1px dashed var(--accent); border-radius: 4px; padding: 10px; margin-top: 10px; display: none; font-size: 0.8rem; line-height: 1.45; }
+        
+        /* График */
+        .chart-container { position: relative; width: 100%; height: 260px; margin-top: 10px; background: var(--display-bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
+
+        @media (max-width: 768px) {
+            .dashboard-grid { grid-template-columns: 1fr; gap: 10px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header-row">
+        <h2>СИНХРОНИЗАТОР F1/F2</h2>
+        <button class="theme-toggle" onclick="toggleTheme()">🌗 ТЕМА</button>
+    </div>
+
+    <label>Режим работы:</label>
+    <div class="mode-selector">
+        <button class="btn" id="modeF2" onclick="setMode('F2')">Фикс. F2 (Ищем F1)</button>
+        <button class="btn active" id="modeF1" onclick="setMode('F1')">Фикс. F1 (Анализ)</button>
+    </div>
+
+    <div class="dashboard-grid">
+        <!-- Блок F2 (Колонка 1, Строка 1) -->
+        <div id="groupF2">
+            <label>Базовая частота F2 (Низкая):</label>
+            <div class="control-widget">
+                <div class="widget-main">
+                    <div class="display-container">
+                        <input type="text" id="freqF2" class="display-input" value="1600" oninput="validateAndCalc(this)">
+                    </div>
+                    <input type="range" id="sliderF2" class="widget-slider" min="1" max="5000" value="1600" oninput="syncSlider('freqF2', this.value)">
+                </div>
+                <div class="widget-aside">
+                    <div class="step-grid">
+                        <button class="btn-step" onclick="changeValue('freqF2', 1)">+1</button>
+                        <button class="btn-step" onclick="changeValue('freqF2', 10)">+10</button>
+                        <button class="btn-step blue-step" onclick="changeValue('freqF2', 0.1)">+.1</button>
+                        <button class="btn-step" onclick="changeValue('freqF2', -1)">-1</button>
+                        <button class="btn-step" onclick="changeValue('freqF2', -10)">-10</button>
+                        <button class="btn-step blue-step" onclick="changeValue('freqF2', -0.1)">-.1</button>
+                    </div>
+                    <div class="unit-selector-block">
+                        <button id="unitF2_hz" class="btn-unit active" onclick="setUnit('F2', 'hz')">Гц</button>
+                        <button id="unitF2_khz" class="btn-unit" onclick="setUnit('F2', 'khz')">кГц</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Блок F1 (Колонка 2, Строка 1) -->
+        <div id="groupF1">
+            <label>Высокая частота F1 (Заполнение):</label>
+            <div class="control-widget">
+                <div class="widget-main">
+                    <div class="display-container">
+                        <input type="text" id="freqF1" class="display-input" value="32" oninput="validateAndCalc(this)">
+                    </div>
+                    <input type="range" id="sliderF1" class="widget-slider" min="1" max="1000" value="32" oninput="syncSlider('freqF1', this.value)">
+                </div>
+                <div class="widget-aside">
+                    <div class="step-grid">
+                        <button class="btn-step" onclick="changeValue('freqF1', 1)">+1</button>
+                        <button class="btn-step" onclick="changeValue('freqF1', 10)">+10</button>
+                        <button class="btn-step blue-step" onclick="changeValue('freqF1', 0.1)">+.1</button>
+                        <button class="btn-step" onclick="changeValue('freqF1', -1)">-1</button>
+                        <button class="btn-step" onclick="changeValue('freqF1', -10)">-10</button>
+                        <button class="btn-step blue-step" onclick="changeValue('freqF1', -0.1)">-.1</button>
+                    </div>
+                    <div class="unit-selector-block">
+                        <button id="unitF1_hz" class="btn-unit" onclick="setUnit('F1', 'hz')">Гц</button>
+                        <button id="unitF1_khz" class="btn-unit active" onclick="setUnit('F1', 'khz')">кГц</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Блок Скважности D (Колонка 1, Строка 2) -->
+        <div>
+            <label>Скважность генератора импульсов D (%):</label>
+            <div class="control-widget">
+                <div class="widget-main">
+                    <div class="display-container">
+                        <input type="text" id="duty" class="display-input" value="51.5" oninput="validateAndCalc(this)">
+                    </div>
+                    <input type="range" id="sliderDuty" class="widget-slider" min="1" max="99" step="0.1" value="51.5" oninput="syncSlider('duty', this.value)">
+                </div>
+                <div class="widget-aside" style="min-width:110px;">
+                    <div class="step-grid" style="grid-template-columns: repeat(3, 1fr);">
+                        <button class="btn-step" onclick="changeValue('duty', 1)">+1</button>
+                        <button class="btn-step blue-step" onclick="changeValue('duty', 0.1)">+0.1</button>
+                        <button class="btn-step blue-step" onclick="changeValue('duty', 0.01)">+.01</button>
+                        <button class="btn-step" onclick="changeValue('duty', -1)">-1</button>
+                        <button class="btn-step blue-step" onclick="changeValue('duty', -0.1)">-0.1</button>
+                        <button class="btn-step blue-step" onclick="changeValue('duty', -0.01)">-.01</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Блок Волн N (Колонка 2, Строка 2) -->
+        <div>
+            <label>Количество полных волн (N) в импульсе:</label>
+            <div class="control-widget" id="wavesWidgetContainer" style="opacity: 0.4; pointer-events: none;">
+                <div class="widget-main">
+                    <div class="display-container">
+                        <input type="text" id="targetWaves" class="display-input" value="10" oninput="validateAndCalc(this)">
+                    </div>
+                    <input type="range" id="sliderWaves" class="widget-slider" min="1" max="100" value="10" oninput="syncSlider('targetWaves', this.value)">
+                </div>
+                <div class="widget-aside" style="min-width:110px;">
+                    <div class="step-grid">
+                        <button class="btn-step" onclick="changeValue('targetWaves', 1)">+1</button>
+                        <button class="btn-step" onclick="changeValue('targetWaves', 5)">+5</button>
+                        <button class="btn-step" onclick="changeValue('targetWaves', 10)">+10</button>
+                        <button class="btn-step" onclick="changeValue('targetWaves', -1)">-1</button>
+                        <button class="btn-step" onclick="changeValue('targetWaves', -5)">-5</button>
+                        <button class="btn-step" onclick="changeValue('targetWaves', -10)">-10</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- График в центре -->
+    <div class="chart-container">
+        <canvas id="waveChart"></canvas>
+    </div>
+
+    <!-- Информационный вывод снизу -->
+    <div class="result-card" id="results"></div>
+    <div id="conclusionBox" class="conclusion-panel"></div>
+
+    <!-- Кнопки управления в самом низу -->
+    <div class="bottom-controls-row">
+        <div class="zoom-btn-card" onclick="toggleZoom(event)">
+            <input type="checkbox" id="zoomCheck" checked onchange="calculate()">
+            <span>🔎 Zoom импульса</span>
+        </div>
+        <button class="btn-action-mini" onclick="generateConclusion()">📋 Пояснительный вывод</button>
+    </div>
+</div>
+
+<script>
+    let currentMode = 'F1';
+    let myChart = null;
+    let unitF2 = 'hz';
+    let unitF1 = 'khz';
+    let calcData = {};
+
+    function toggleTheme() {
+        const theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+        calculate();
+    }
+
+    function setMode(mode) {
+        currentMode = mode;
+        document.getElementById('modeF2').classList.toggle('active', mode === 'F2');
+        document.getElementById('modeF1').classList.toggle('active', mode === 'F1');
+        
+        const wavesWidget = document.getElementById('wavesWidgetContainer');
+        if(mode === 'F2') {
+            wavesWidget.style.opacity = "1";
+            wavesWidget.style.pointerEvents = "auto";
+        } else {
+            wavesWidget.style.opacity = "0.4";
+            wavesWidget.style.pointerEvents = "none";
+        }
+        calculate();
+    }
+
+    function setUnit(freqId, unit) {
+        if(freqId === 'F2') {
+            unitF2 = unit;
+            document.getElementById('unitF2_hz').classList.toggle('active', unit === 'hz');
+            document.getElementById('unitF2_khz').classList.toggle('active', unit === 'khz');
+        } else {
+            unitF1 = unit;
+            document.getElementById('unitF1_hz').classList.toggle('active', unit === 'hz');
+            document.getElementById('unitF1_khz').classList.toggle('active', unit === 'khz');
+        }
+        calculate();
+    }
+
+    function syncSlider(inputId, value) {
+        document.getElementById(inputId).value = value;
+        calculate();
+    }
+
+    function syncWidgetSlider(inputId, value) {
+        let sliderId = inputId === 'freqF2' ? 'sliderF2' : 
+                       inputId === 'freqF1' ? 'sliderF1' : 
+                       inputId === 'duty' ? 'sliderDuty' : 'sliderWaves';
+        let slider = document.getElementById(sliderId);
+        if(slider) {
+            slider.value = value;
+        }
+    }
+
+    function changeValue(id, delta) {
+        let el = document.getElementById(id);
+        let val = parseFloat(el.value) || 0;
+        val += delta;
+        
+        if (id === 'duty') {
+            if (val < 0.01) val = 0.01;
+            if (val > 99.99) val = 99.99;
+            el.value = parseFloat(val.toFixed(2));
+        } else if (id === 'targetWaves') {
+            if (val < 1) val = 1;
+            el.value = Math.round(val);
+        } else {
+            if (val < 0) val = 0;
+            el.value = parseFloat(val.toFixed(3));
+        }
+        syncWidgetSlider(id, el.value);
+        calculate();
+    }
+
+    function validateAndCalc(input) {
+        let val = input.value.replace(',', '.').replace(/[^0-9.]/g, '');
+        if ((val.match(/\./g) || []).length > 1) {
+            val = val.substr(0, val.lastIndexOf('.'));
+        }
+        input.value = val;
+        syncWidgetSlider(input.id, val);
+        calculate();
+    }
+
+    function toggleZoom(e) {
+        if(e.target.tagName !== 'INPUT') {
+            const chk = document.getElementById('zoomCheck');
+            chk.checked = !chk.checked;
+            calculate();
+        }
+    }
+
+    function calculate() {
+        let rawF2 = parseFloat(document.getElementById('freqF2').value) || 0;
+        let rawF1 = parseFloat(document.getElementById('freqF1').value) || 0;
+        let D = parseFloat(document.getElementById('duty').value) || 0;
+        let N = parseInt(document.getElementById('targetWaves').value) || 1;
+        let isZoomed = document.getElementById('zoomCheck').checked;
+
+        if (D <= 0 || D >= 100) return;
+
+        let f2 = (unitF2 === 'hz') ? (rawF2 / 1000) : rawF2;
+        let f1 = (unitF1 === 'hz') ? (rawF1 / 1000) : rawF1;
+
+        if (f2 <= 0) return;
+
+        let tau, T2, T1, wavesCount;
+
+        if (currentMode === 'F2') {
+            T2 = 1000 / f2; 
+            tau = T2 * (D / 100); 
+            f1 = (1000 * N) / tau; 
+            wavesCount = N;
+            document.getElementById('freqF1').value = Number(f1.toFixed(3));
+            syncWidgetSlider('freqF1', f1);
+        } else {
+            T2 = 1000 / f2;
+            tau = T2 * (D / 100);
+            T1 = 1000 / f1;
+            wavesCount = tau / T1;
+        }
+
+        T2 = 1000 / f2;
+        tau = T2 * (D / 100);
+        T1 = 1000 / f1;
+
+        let precisionWarning = "";
+        let remainder = Math.abs(wavesCount - Math.round(wavesCount));
+        let isPerfect = remainder <= 0.005;
+        
+        if (!isPerfect) {
+            precisionWarning = `<br><span style="color:#ff5555;">⚠️ Волна обрывается! В импульс входит ${wavesCount.toFixed(2)} волн.</span>`;
+        } else {
+            let activeAccent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+            precisionWarning = `<br><span style="color:${activeAccent};">✓ Идеальный стык! В импульс укладывается ровно ${Math.round(wavesCount)} полных волн.</span>`;
+        }
+
+        document.getElementById('results').innerHTML = `
+            <strong>Период повторения (T2):</strong> ${T2.toFixed(3)} мкс (Частота F2: ${(f2*1000).toFixed(0)} Гц)<br>
+            <strong>Длительность импульса (накачка):</strong> ${tau.toFixed(3)} мкс (Скважность: ${D}%)<br>
+            <strong>Частота заполнения (F1):</strong> ${f1.toFixed(3)} кГц (Период T1: ${T1.toFixed(3)} мкс)<br>
+            <strong>Соотношение частот:</strong> 1 к ${(f1/f2).toFixed(2)} ${precisionWarning}
+        `;
+
+        calcData = { hzF2: (f2*1000).toFixed(0), khzF1: f1.toFixed(3), duty: D, tau: tau.toFixed(3), T2: T2.toFixed(3), waves: wavesCount, perfect: isPerfect };
+
+        if(document.getElementById('conclusionBox').style.display === 'block') {
+            buildTextConclusion();
+        }
+
+        updateChart(f2, f1, D, wavesCount, isZoomed);
+    }
+
+    function buildTextConclusion() {
+        const box = document.getElementById('conclusionBox');
+        let activeAccent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+        let statusText = calcData.perfect 
+            ? `<b style="color:${activeAccent};">Идеальный резонансный стык (ZCS).</b> Ключи коммутируются в нулю тока высокой частоты.`
+            : `<b style="color:#ff5555;">Внимание: Срез на живую!</b> Закрытие транзисторов происходит на пике амплитуды. Возможен нагрев и всплески ЭДС.`;
+
+        box.innerHTML = `
+            <h4 style="color:var(--accent); margin-bottom: 4px;">Резонансный Анализ:</h4>
+            <p>1. Период F2 (<b>${calcData.hzF2} Гц</b>) равен <b>${calcData.T2} мкс</b>.</p>
+            <p>2. При скважности <b>${calcData.duty}%</b> фаза накачки длится <b>${calcData.tau} мкс</b>.</p>
+            <p>3. Внутри импульса укладывается <b>${calcData.waves.toFixed(2)} периодов</b> высокой частоты <b>${calcData.khzF1} кГц</b>.</p>
+            <p style="margin-top: 4px;">👉 <b>Статус коммутации:</b> ${statusText}</p>
+        `;
+    }
+
+    function generateConclusion() {
+        const box = document.getElementById('conclusionBox');
+        box.style.display = box.style.display === 'block' ? 'none' : 'block';
+        if(box.style.display === 'block') buildTextConclusion();
+    }
+
+    function updateChart(f2, f1, D, wavesCount, isZoomed) {
+        const ctx = document.getElementById('waveChart').getContext('2d');
+        const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+        
+        const gridColor = isLight ? '#d1d5db' : '#282830';
+        const textColor = isLight ? '#4b5563' : '#8e8e9f';
+        const f1LineColor = isLight ? '#0066cc' : '#4fc3f7';
+
+        const labels = [];
+        const pulseData = [];
+        const fillData = [];
+
+        const T2 = 1000 / f2; 
+        const tau = T2 * (D / 100);
+        const steps = 1000; 
+
+        for (let i = 0; i <= steps; i++) {
+            let t = (i / steps) * T2;
+            labels.push(t.toFixed(3));
+            let inPulse = t <= tau ? 1 : 0;
+            pulseData.push(inPulse);
+            fillData.push(inPulse ? Math.sin(2 * Math.PI * (f1 / 1000) * t) : 0);
+        }
+
+        let xMaxLimit = isZoomed ? (tau * 1.1) : T2;
+
+        if (myChart) {
+            myChart.data.labels = labels;
+            myChart.data.datasets[0].data = pulseData;
+            myChart.data.datasets[1].data = fillData;
+            myChart.data.datasets[1].borderColor = f1LineColor;
+            myChart.options.scales.x.max = xMaxLimit;
+            myChart.options.scales.x.grid.color = gridColor;
+            myChart.options.scales.x.ticks.color = textColor;
+            myChart.options.scales.y.grid.color = gridColor;
+            myChart.options.scales.y.ticks.color = textColor;
+            myChart.options.plugins.legend.labels.color = textColor;
+            myChart.update('none');
+        } else {
+            myChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'Импульс Накачки (F2)', data: pulseData, borderColor: '#ffb300', borderDash: [4, 4], borderWidth: 1.5, pointRadius: 0, fill: false },
+                        { label: 'Заполнение (F1)', data: fillData, borderColor: f1LineColor, borderWidth: 1.8, pointRadius: 0, fill: false }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { type: 'linear', min: 0, max: xMaxLimit, grid: { color: gridColor }, ticks: { color: textColor } },
+                        y: { min: -1.1, max: 1.1, grid: { color: gridColor }, ticks: { color: textColor } }
+                    },
+                    plugins: { legend: { labels: { color: textColor } } }
+                }
+            });
+        }
+    }
+
+    window.onload = () => { setMode('F1'); };
+</script>
+
+</body>
+</html>

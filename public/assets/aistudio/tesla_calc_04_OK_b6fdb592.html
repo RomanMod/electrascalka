@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AWG Синтезатор Комбинированного Импульса</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            /* Space Gray Palette */
+            --bg-body: #121316;
+            --bg-container: #1a1c23;
+            --bg-block: #22252f;
+            --bg-input: #15171e;
+            --text-main: #e2e8f0;
+            --text-muted: #94a3b8;
+            --border-color: #2e3344;
+            --accent-cyan: #06b6d4;
+            --accent-red: #f43f5e;
+            --grid-color: #2a2f3d;
+        }
+
+        [data-theme="light"] {
+            --bg-body: #f1f5f9;
+            --bg-container: #ffffff;
+            --bg-block: #f8fafc;
+            --bg-input: #ffffff;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --border-color: #e2e8f0;
+            --accent-cyan: #0891b2;
+            --accent-red: #e11d48;
+            --grid-color: #cbd5e1;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-body);
+            color: var(--text-main);
+            margin: 0;
+            padding: 12px;
+            transition: background-color 0.2s;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: var(--bg-container);
+            padding: 16px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            position: relative;
+        }
+
+        /* Шапка */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 8px;
+        }
+
+        h2 {
+            font-size: 1.25rem;
+            margin: 0;
+            font-weight: 600;
+            color: var(--text-main);
+        }
+
+        .theme-toggle {
+            background: var(--bg-block);
+            color: var(--text-main);
+            border: 1px solid var(--border-color);
+            padding: 4px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            transition: all 0.2s;
+        }
+
+        .theme-toggle:hover {
+            background: var(--border-color);
+        }
+
+        /* Компактная панель параметров */
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr 1.2fr 1.5fr;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .card {
+            background: var(--bg-block);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 10px 14px;
+            font-size: 0.85rem;
+        }
+
+        .card h3 {
+            margin: 0 0 8px 0;
+            font-size: 0.9rem;
+            color: var(--accent-cyan);
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 4px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 4px;
+            font-weight: 500;
+            color: var(--text-muted);
+        }
+
+        input[type="number"] {
+            width: 100%;
+            box-sizing: border-box;
+            background: var(--bg-input);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 6px 10px;
+            border-radius: 4px;
+            font-size: 1rem;
+            font-weight: bold;
+        }
+
+        .param-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+            line-height: 1.4;
+        }
+
+        .param-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .highlight { color: var(--accent-red); font-weight: 600; }
+        .cyan { color: var(--accent-cyan); font-weight: 600; }
+
+        /* Графики */
+        .charts-wrapper {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .chart-container {
+            background: var(--bg-block);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 8px;
+        }
+
+        .chart-title {
+            text-align: center;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin: 0 0 6px 0;
+            font-weight: 500;
+        }
+
+        @media (max-width: 768px) {
+            .dashboard { grid-template-columns: 1fr; }
+            .charts-wrapper { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h2>Синтезатор кадра AWG</h2>
+        <button class="theme-toggle" id="themeBtn" onclick="toggleTheme()">День</button>
+    </div>
+    
+    <div class="dashboard">
+        <!-- Блок ввода -->
+        <div class="card">
+            <label for="targetFreq">Целевая f1 катушки (кГц):</label>
+            <input type="number" id="targetFreq" value="800" step="50" oninput="calculateArb()">
+        </div>
+
+        <!-- Параметры кадра -->
+        <div class="card">
+            <h3>Параметры кадра</h3>
+            <div class="param-row"><span>Частота кадра:</span> <span id="frame-freq" class="highlight">400</span> кГц</div>
+            <div class="param-row"><span>Период (T):</span> <span id="frame-period" class="cyan">2.500</span> мкс</div>
+            <div class="param-row"><span>Интервал:</span> <span id="interval-val" class="cyan">1.250</span> мкс</div>
+        </div>
+
+        <!-- Структура импульсов -->
+        <div class="card">
+            <h3>Структура цикла</h3>
+            <div class="param-row"><span>Имп. 1 (τ1, 25%):</span> <span id="tau1-val" class="highlight">0.3125</span> мкс</div>
+            <div class="param-row"><span>Сдвиг Имп. 2:</span> через <span id="shift-val" class="cyan">1.250</span> мкс</div>
+            <div class="param-row"><span>Имп. 2 (τ2, 12.5%):</span> <span id="tau2-val" class="highlight">0.1563</span> мкс</div>
+        </div>
+    </div>
+
+    <!-- Графики -->
+    <div class="charts-wrapper">
+        <div class="chart-container">
+            <h4 class="chart-title">Временной домен (Один цикл)</h4>
+            <canvas id="timeChart" height="120"></canvas>
+        </div>
+        <div class="chart-container">
+            <h4 class="chart-title">Результирующий спектр</h4>
+            <canvas id="freqChart" height="120"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+let timeChart, freqChart;
+
+function initCharts() {
+    const gridColor = getComputedStyle(document.documentElement).getPropertyValue('--grid-color').trim();
+    const textColor = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
+
+    const ctxTime = document.getElementById('timeChart').getContext('2d');
+    timeChart = new Chart(ctxTime, {
+        type: 'line',
+        data: { datasets: [{ label: 'Сигнал', data: [], borderColor: '#06b6d4', borderWidth: 2, stepped: true, fill: false, pointRadius: 0 }] },
+        options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            scales: {
+                x: { type: 'linear', title: { display: false }, grid: { color: gridColor }, ticks: { color: textColor, font: { size: 9 } } },
+                y: { min: -0.1, max: 1.1, title: { display: false }, grid: { color: gridColor }, ticks: { color: textColor, font: { size: 9 } } }
+            },
+            plugins: { legend: { display: false } }
+        }
+    });
+
+    const ctxFreq = document.getElementById('freqChart').getContext('2d');
+    freqChart = new Chart(ctxFreq, {
+        type: 'bar',
+        data: { labels: [], datasets: [{ label: 'Спектр', data: [], backgroundColor: '#f43f5e', borderRadius: 2 }] },
+        options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            scales: {
+                x: { grid: { display: false }, ticks: { color: textColor, font: { size: 8 } } },
+                y: { beginAtZero: true, max: 1, grid: { color: gridColor }, ticks: { color: textColor, font: { size: 9 } } }
+            },
+            plugins: { legend: { display: false } }
+        }
+    });
+}
+
+function toggleTheme() {
+    const currentTheme = document.documentElement.getAttribute('data-theme');
+    const newTheme = currentTheme === 'light' ? 'dark' : 'light';
+    
+    document.documentElement.setAttribute('data-theme', newTheme);
+    document.getElementById('themeBtn').innerText = newTheme === 'light' ? 'Ночь' : 'День';
+    
+    const gridColor = getComputedStyle(document.documentElement).getPropertyValue('--grid-color').trim();
+    const textColor = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
+    
+    [timeChart, freqChart].forEach(chart => {
+        chart.options.scales.x.grid.color = gridColor;
+        chart.options.scales.x.ticks.color = textColor;
+        chart.options.scales.y.grid.color = gridColor;
+        chart.options.scales.y.ticks.color = textColor;
+        chart.update();
+    });
+}
+
+function calculateDFT(signalPoints, sampleRate, baseFreq) {
+    const N = signalPoints.length;
+    const numHarmonics = 6;
+    const amplitudes = [];
+    const labels = [];
+
+    for (let h = 1; h <= numHarmonics; h++) {
+        const currentFreq = baseFreq * h;
+        let re = 0, im = 0;
+        for (let t = 0; t < N; t++) {
+            const angle = (2 * Math.PI * h * t) / N;
+            re += signalPoints[t] * Math.cos(angle);
+            im += signalPoints[t] * Math.sin(angle);
+        }
+        let mag = Math.sqrt(re*re + im*im) / (N / 2) * 1.5; 
+        if (mag < 0.01) mag = 0;
+        labels.push(`${currentFreq}кГц (${h}f)`);
+        amplitudes.push(mag);
+    }
+    return { labels, amplitudes };
+}
+
+function calculateArb() {
+    const f1 = parseFloat(document.getElementById('targetFreq').value);
+    const fBase = f1 / 2;          
+    const T = 1000 / fBase;        
+    const subT = T / 2;            
+    const tau1 = subT * 0.25;      
+    const tau2 = subT * 0.125;     
+    const shift = subT;            
+
+    document.getElementById('frame-freq').innerText = fBase.toFixed(0);
+    document.getElementById('frame-period').innerText = T.toFixed(3);
+    document.getElementById('interval-val').innerText = subT.toFixed(3);
+    document.getElementById('tau1-val').innerText = tau1.toFixed(4);
+    document.getElementById('shift-val').innerText = shift.toFixed(3);
+    document.getElementById('tau2-val').innerText = tau2.toFixed(4);
+
+    timeChart.data.datasets[0].data = [
+        {x: 0, y: 1}, {x: tau1, y: 1}, {x: tau1, y: 0}, {x: shift, y: 0},
+        {x: shift, y: 1}, {x: shift + tau2, y: 1}, {x: shift + tau2, y: 0}, {x: T, y: 0}
+    ];
+    timeChart.update();
+
+    const resolution = 1000;
+    const signalArray = new Array(resolution).fill(0);
+    const p1_end = Math.floor((tau1 / T) * resolution);
+    const p2_start = Math.floor((shift / T) * resolution);
+    const p2_end = Math.floor(((shift + tau2) / T) * resolution);
+
+    for (let i = 0; i < resolution; i++) {
+        if (i >= 0 && i < p1_end) signalArray[i] = 1;
+        if (i >= p2_start && i < p2_end) signalArray[i] = 1;
+    }
+
+    const dftResult = calculateDFT(signalArray, resolution, fBase);
+    freqChart.data.labels = dftResult.labels;
+    freqChart.data.datasets[0].data = dftResult.amplitudes;
+    freqChart.update();
+}
+
+window.onload = () => {
+    initCharts();
+    calculateArb();
+};
+</script>
+</body>
+</html>

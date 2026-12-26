@@ -1,0 +1,1028 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Синхронизатор 1:N и спектр Фурье (F1/F2)</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --surface: #0d1526;
+    --surface-2: #111c33;
+    --display-bg: #060a12;
+    --border: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #34d399;
+    --ok-soft: rgba(52, 211, 153, 0.14);
+    --amber: #fbbf24;
+    --violet: #a78bfa;
+    --rose: #f43f5e;
+    --err: #f87171;
+    --grid-line: #1e293b;
+    --tick-color: #94a3b8;
+  }
+  [data-theme="light"] {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --display-bg: #f8fafc;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --ok: #059669;
+    --ok-soft: rgba(5, 150, 105, 0.12);
+    --amber: #b45309;
+    --violet: #7c3aed;
+    --rose: #e11d48;
+    --err: #dc2626;
+    --grid-line: #cbd5e1;
+    --tick-color: #475569;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    line-height: 1.45;
+  }
+  .mono {
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 18px 20px 36px; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 16px;
+  }
+  header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
+  .header-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { font-family: inherit; }
+  .btn {
+    padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-size: 0.84rem; cursor: pointer;
+    transition: border-color 0.15s, color 0.15s; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .mode-bar {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px; margin-bottom: 16px;
+  }
+  @media (max-width: 720px) { .mode-bar { grid-template-columns: 1fr; } }
+  .mode-btn {
+    padding: 9px 10px; border: 1px solid transparent; border-radius: 6px;
+    background: transparent; color: var(--muted); font-size: 0.84rem; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .mode-btn:hover { color: var(--text); }
+  .mode-btn.active { background: var(--surface-2); color: var(--accent); border-color: var(--accent); }
+  .grid-2x2 {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;
+  }
+  @media (max-width: 860px) { .grid-2x2 { grid-template-columns: 1fr; } }
+  .ctrl-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px;
+    transition: opacity 0.15s;
+  }
+  .ctrl-card.disabled { opacity: 0.48; pointer-events: none; }
+  .ctrl-label {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+    font-size: 0.76rem; font-weight: 600; color: var(--muted); text-transform: uppercase;
+    letter-spacing: 0.03em; margin-bottom: 8px;
+  }
+  .ctrl-badge { font-size: 0.7rem; color: var(--accent); text-transform: none; font-weight: 500; }
+  .ctrl-row { display: flex; gap: 8px; align-items: stretch; }
+  @media (max-width: 480px) { .ctrl-row { flex-direction: column; } }
+  .display-box {
+    flex: 1.3; background: var(--display-bg); border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 10px 8px; display: flex; flex-direction: column; justify-content: center; min-width: 118px;
+  }
+  .display-input {
+    width: 100%; background: transparent; border: none; color: var(--text);
+    font-size: 1.28rem; font-weight: 600; text-align: center; outline: none;
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .display-input:focus { color: var(--accent); }
+  .widget-slider { width: 100%; accent-color: var(--accent); cursor: pointer; margin-top: 6px; }
+  .aside { display: flex; gap: 6px; align-items: stretch; flex: 1.1; min-width: 150px; }
+  .step-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; flex: 1; }
+  .btn-step {
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 4px; cursor: pointer; font-size: 0.73rem; font-weight: 600;
+    padding: 5px 4px; transition: border-color 0.12s;
+  }
+  .btn-step:hover { border-color: var(--accent); }
+  .btn-step:active { background: var(--accent); color: #070b14; }
+  .btn-step.fine { color: var(--accent); }
+  .unit-col { display: flex; flex-direction: column; gap: 4px; width: 42px; }
+  .btn-unit {
+    flex: 1; background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+    font-size: 0.7rem; font-weight: 600; border-radius: 4px; cursor: pointer;
+  }
+  .btn-unit.active { background: var(--accent); color: #070b14; border-color: var(--accent); }
+  .status-bar {
+    display: flex; align-items: stretch; gap: 12px; margin-bottom: 14px; flex-wrap: wrap;
+  }
+  .status-box {
+    flex: 1; min-width: 260px; background: var(--surface); border: 1px solid var(--border);
+    border-left: 4px solid var(--accent); border-radius: 8px; padding: 10px 14px;
+    font-size: 0.88rem; line-height: 1.5;
+  }
+  .status-box.ok { border-left-color: var(--ok); }
+  .status-box.err { border-left-color: var(--err); }
+  .c-ok { color: var(--ok); font-weight: 600; }
+  .c-err { color: var(--err); font-weight: 600; }
+  .c-accent { color: var(--accent); font-weight: 600; }
+  .c-amber { color: var(--amber); font-weight: 600; }
+  .sync-btn {
+    padding: 10px 20px; border: 1px solid var(--accent); background: var(--accent); color: #070b14;
+    border-radius: 8px; font-weight: 600; font-size: 0.86rem; cursor: pointer; white-space: nowrap;
+    transition: opacity 0.15s;
+  }
+  .sync-btn:hover { opacity: 0.9; }
+  .charts-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+  @media (max-width: 920px) { .charts-grid { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px;
+  }
+  .chart-head {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .chart-head h2 { margin: 0; font-size: 0.92rem; font-weight: 600; }
+  .legend { display: flex; gap: 10px; font-size: 0.72rem; color: var(--muted); flex-wrap: wrap; margin-bottom: 8px; }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+  .sw { width: 13px; height: 2.5px; display: inline-block; border-radius: 1px; }
+  .sw-dash { width: 13px; height: 0; border-top: 2px dashed var(--amber); display: inline-block; }
+  .sw-box { width: 10px; height: 10px; display: inline-block; border-radius: 2px; }
+  canvas {
+    display: block; width: 100%; height: 300px;
+    background: var(--display-bg); border: 1px solid var(--border); border-radius: 6px;
+  }
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px;
+  }
+  @media (max-width: 720px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px;
+  }
+  .kpi-k { font-size: 0.73rem; color: var(--muted); }
+  .kpi-v { font-size: 0.98rem; font-weight: 600; margin-top: 2px; }
+  .bottom-bar { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  .zoom-toggle {
+    flex: 1; min-width: 210px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    padding: 10px 14px; cursor: pointer; font-size: 0.85rem; font-weight: 600; user-select: none;
+  }
+  .zoom-toggle:hover { border-color: var(--accent); }
+  .zoom-toggle input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+  .btn-secondary {
+    flex: 1; min-width: 210px; padding: 10px 14px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-weight: 600; font-size: 0.85rem;
+    border-radius: 6px; cursor: pointer; transition: border-color 0.15s, color 0.15s;
+  }
+  .btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
+  .conclusion {
+    background: var(--surface); border: 1px dashed var(--accent); border-radius: 8px;
+    padding: 12px 16px; margin-top: 12px; font-size: 0.86rem; line-height: 1.55; display: none;
+  }
+  .conclusion.open { display: block; }
+  .conclusion h3 { margin: 0 0 6px; font-size: 0.92rem; color: var(--accent); }
+  .conclusion p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Синхронизатор 1:N и спектр Фурье (F1 / F2)</h1>
+      <div class="header-sub">Объединённый расчёт кратности F₁/F₂, автосведения D = 1/(2N), огибающей |sin| и 15 гармоник спектра sinc</div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="themeBtn" onclick="toggleTheme()">День</button>
+      <button type="button" class="btn" onclick="resetDefaults()">Сброс</button>
+      <button type="button" class="btn" onclick="goHome()">← На главную</button>
+    </div>
+  </header>
+
+  <div class="mode-bar" role="tablist" aria-label="Режим расчёта">
+    <button type="button" class="mode-btn active" id="modeFromD" onclick="setMode('fromD')">От F₂ и D (F₁ = F₂ / 2D)</button>
+    <button type="button" class="mode-btn" id="mode1toN" onclick="setMode('1toN')">Методика 1:N (Фикс. F₁ и N → F₂)</button>
+    <button type="button" class="mode-btn" id="modeFree" onclick="setMode('free')">Свободный анализ (F₁, F₂, D)</button>
+  </div>
+
+  <div class="grid-2x2">
+    <!-- F2 -->
+    <section class="ctrl-card" id="cardF2">
+      <div class="ctrl-label">
+        <span>Частота накачки F₂</span>
+        <span class="ctrl-badge" id="badgeF2">вручную</span>
+      </div>
+      <div class="ctrl-row">
+        <div class="display-box">
+          <input type="text" id="freqF2" class="display-input" value="100" inputmode="decimal" oninput="validateAndCalc(this)">
+          <input type="range" id="sliderF2" class="widget-slider" min="0.01" max="5000" step="0.1" value="100" oninput="syncSlider('freqF2', this.value)">
+        </div>
+        <div class="aside">
+          <div class="step-grid">
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF2', 1)">+1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('freqF2', 0.1)">+0.1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('freqF2', 0.01)">+.01</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF2', -1)">-1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('freqF2', -0.1)">-0.1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('freqF2', -0.01)">-.01</button>
+          </div>
+          <div class="unit-col">
+            <button type="button" id="unitF2_hz" class="btn-unit" onclick="setUnit('F2', 'hz')">Гц</button>
+            <button type="button" id="unitF2_khz" class="btn-unit active" onclick="setUnit('F2', 'khz')">кГц</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- F1 -->
+    <section class="ctrl-card" id="cardF1">
+      <div class="ctrl-label">
+        <span>Резонансная частота F₁</span>
+        <span class="ctrl-badge" id="badgeF1">авто: F₂ / 2D</span>
+      </div>
+      <div class="ctrl-row">
+        <div class="display-box">
+          <input type="text" id="freqF1" class="display-input" value="200" inputmode="decimal" oninput="validateAndCalc(this)">
+          <input type="range" id="sliderF1" class="widget-slider" min="0.1" max="5000" step="0.5" value="200" oninput="syncSlider('freqF1', this.value)">
+        </div>
+        <div class="aside">
+          <div class="step-grid">
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF1', 10)">+10</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF1', 1)">+1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('freqF1', 0.1)">+.1</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF1', -10)">-10</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('freqF1', -1)">-1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('freqF1', -0.1)">-.1</button>
+          </div>
+          <div class="unit-col">
+            <button type="button" id="unitF1_hz" class="btn-unit" onclick="setUnit('F1', 'hz')">Гц</button>
+            <button type="button" id="unitF1_khz" class="btn-unit active" onclick="setUnit('F1', 'khz')">кГц</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- D -->
+    <section class="ctrl-card" id="cardD">
+      <div class="ctrl-label">
+        <span>Скважность импульса D (%)</span>
+        <span class="ctrl-badge" id="badgeD">спектр sinc</span>
+      </div>
+      <div class="ctrl-row">
+        <div class="display-box">
+          <input type="text" id="duty" class="display-input" value="25" inputmode="decimal" oninput="validateAndCalc(this)">
+          <input type="range" id="sliderDuty" class="widget-slider" min="0.5" max="99" step="0.1" value="25" oninput="syncSlider('duty', this.value)">
+        </div>
+        <div class="aside">
+          <div class="step-grid">
+            <button type="button" class="btn-step mono" onclick="changeValue('duty', 1)">+1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('duty', 0.1)">+0.1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('duty', 0.01)">+.01</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('duty', -1)">-1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('duty', -0.1)">-0.1</button>
+            <button type="button" class="btn-step fine mono" onclick="changeValue('duty', -0.01)">-.01</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- N -->
+    <section class="ctrl-card" id="cardN">
+      <div class="ctrl-label">
+        <span>Целевое соотношение N (1 : N)</span>
+        <span class="ctrl-badge" id="badgeN">для 1:N</span>
+      </div>
+      <div class="ctrl-row">
+        <div class="display-box">
+          <input type="text" id="targetN" class="display-input" value="4" inputmode="numeric" oninput="validateAndCalc(this)">
+          <input type="range" id="sliderN" class="widget-slider" min="1" max="32" step="1" value="4" oninput="syncSlider('targetN', this.value)">
+        </div>
+        <div class="aside">
+          <div class="step-grid">
+            <button type="button" class="btn-step mono" onclick="changeValue('targetN', 1)">+1</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('targetN', 2)">+2</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('targetN', 4)">+4</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('targetN', -1)">-1</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('targetN', -2)">-2</button>
+            <button type="button" class="btn-step mono" onclick="changeValue('targetN', -4)">-4</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="status-bar">
+    <div class="status-box" id="statusBox">Расчёт…</div>
+    <button type="button" class="sync-btn" id="syncBtn" onclick="autoSync()">Свести автоматически</button>
+  </div>
+
+  <div class="charts-grid">
+    <section class="panel">
+      <div class="chart-head">
+        <h2>Осциллограмма (F₂ и F₁)</h2>
+        <span class="mono" style="font-size:0.75rem;color:var(--muted);" id="oscNote">—</span>
+      </div>
+      <div class="legend">
+        <span class="legend-item"><span class="sw" style="background:var(--ok);"></span>Импульс D</span>
+        <span class="legend-item"><span class="sw-dash"></span>Вирт. часть (2D)</span>
+        <span class="legend-item"><span class="sw" style="background:var(--accent);"></span>Огибающая F₂</span>
+        <span class="legend-item"><span class="sw" style="background:var(--violet);"></span>Волны F₁</span>
+      </div>
+      <canvas id="oscilloChart" aria-label="Осциллограмма волн F1 и F2"></canvas>
+    </section>
+
+    <section class="panel">
+      <div class="chart-head">
+        <h2>Спектр Фурье (15 гармоник)</h2>
+        <span class="mono" style="font-size:0.75rem;color:var(--muted);">2D·|sinc(πkD)|</span>
+      </div>
+      <div class="legend">
+        <span class="legend-item"><span class="sw-box" style="background:var(--accent);"></span>Гармоники k·F₂</span>
+        <span class="legend-item"><span class="sw-box" style="background:var(--rose);"></span>Кратная F₁</span>
+      </div>
+      <canvas id="spectrumChart" aria-label="Спектр Фурье 15 гармоник"></canvas>
+    </section>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi"><div class="kpi-k">Период T₂</div><div class="kpi-v mono" id="kpiT2">—</div></div>
+    <div class="kpi"><div class="kpi-k">Длительность импульса τ</div><div class="kpi-v mono" id="kpiTau">—</div></div>
+    <div class="kpi"><div class="kpi-k">Период T₁</div><div class="kpi-v mono" id="kpiT1">—</div></div>
+    <div class="kpi"><div class="kpi-k">Кратность F₁ / F₂</div><div class="kpi-v mono" id="kpiRatio">—</div></div>
+  </div>
+
+  <div class="bottom-bar">
+    <label class="zoom-toggle" for="zoomCheck">
+      <input type="checkbox" id="zoomCheck" onchange="calculate()">
+      <span>Масштаб: 1 период T₂</span>
+    </label>
+    <button type="button" class="btn-secondary" onclick="toggleConclusion()">Пояснительный вывод</button>
+  </div>
+
+  <div class="conclusion" id="conclusionBox"></div>
+</div>
+
+<script>
+const STORAGE_KEY = 'lab_f1f2_fourier_v1';
+const MAX_HARMONICS = 15;
+const DEFAULTS = {
+  mode: 'fromD',
+  freqF2: '100',
+  unitF2: 'khz',
+  freqF1: '200',
+  unitF1: 'khz',
+  duty: '25',
+  targetN: '4',
+  zoom: false,
+  theme: 'dark'
+};
+
+let currentMode = 'fromD';
+let unitF2 = 'khz';
+let unitF1 = 'khz';
+let lastState = null;
+
+function goHome() {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'COIL_SWITCH_MODULE', moduleId: 'home' }, window.location.origin);
+  } else {
+    window.location.href = '/';
+  }
+}
+
+function getCssVar(name, fallback) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+
+function toggleTheme() {
+  const html = document.documentElement;
+  const isLight = html.getAttribute('data-theme') === 'light';
+  const next = isLight ? 'dark' : 'light';
+  html.setAttribute('data-theme', next);
+  document.getElementById('themeBtn').textContent = next === 'light' ? 'Ночь' : 'День';
+  saveState();
+  drawOscillo(lastState);
+  drawSpectrum(lastState);
+}
+
+function updateSliderBounds(freqId, unit) {
+  const slider = document.getElementById(freqId === 'F2' ? 'sliderF2' : 'sliderF1');
+  if (unit === 'hz') {
+    slider.min = '10';
+    slider.max = freqId === 'F2' ? '50000' : '200000';
+    slider.step = '10';
+  } else {
+    slider.min = freqId === 'F2' ? '0.01' : '0.1';
+    slider.max = '5000';
+    slider.step = freqId === 'F2' ? '0.1' : '0.5';
+  }
+}
+
+function setMode(mode, skipSave) {
+  currentMode = (mode === '1toN' || mode === 'free') ? mode : 'fromD';
+  document.getElementById('modeFromD').classList.toggle('active', currentMode === 'fromD');
+  document.getElementById('mode1toN').classList.toggle('active', currentMode === '1toN');
+  document.getElementById('modeFree').classList.toggle('active', currentMode === 'free');
+
+  const cardF2 = document.getElementById('cardF2');
+  const cardF1 = document.getElementById('cardF1');
+  const cardN = document.getElementById('cardN');
+
+  if (currentMode === 'fromD') {
+    cardF2.classList.remove('disabled');
+    cardF1.classList.add('disabled');
+    cardN.classList.add('disabled');
+    document.getElementById('badgeF2').textContent = 'вручную';
+    document.getElementById('badgeF1').textContent = 'авто: F₂ / 2D';
+    document.getElementById('badgeN').textContent = 'из F₁ / F₂';
+    document.getElementById('syncBtn').textContent = 'Свести D под целое N';
+  } else if (currentMode === '1toN') {
+    cardF2.classList.add('disabled');
+    cardF1.classList.remove('disabled');
+    cardN.classList.remove('disabled');
+    document.getElementById('badgeF2').textContent = 'авто: F₁ / N';
+    document.getElementById('badgeF1').textContent = 'вручную';
+    document.getElementById('badgeN').textContent = 'вручную';
+    document.getElementById('syncBtn').textContent = 'Выставить D = 1/(2N)';
+  } else {
+    cardF2.classList.remove('disabled');
+    cardF1.classList.remove('disabled');
+    cardN.classList.remove('disabled');
+    document.getElementById('badgeF2').textContent = 'вручную';
+    document.getElementById('badgeF1').textContent = 'вручную';
+    document.getElementById('badgeN').textContent = 'подсказка 1:N';
+    document.getElementById('syncBtn').textContent = 'Подтянуть F₂ к F₁ / N';
+  }
+
+  calculate(skipSave);
+}
+
+function setUnit(freqId, unit, skipConvert) {
+  const prev = freqId === 'F2' ? unitF2 : unitF1;
+  const next = unit === 'hz' ? 'hz' : 'khz';
+  if (freqId === 'F2') {
+    unitF2 = next;
+    document.getElementById('unitF2_hz').classList.toggle('active', next === 'hz');
+    document.getElementById('unitF2_khz').classList.toggle('active', next === 'khz');
+    updateSliderBounds('F2', next);
+  } else {
+    unitF1 = next;
+    document.getElementById('unitF1_hz').classList.toggle('active', next === 'hz');
+    document.getElementById('unitF1_khz').classList.toggle('active', next === 'khz');
+    updateSliderBounds('F1', next);
+  }
+
+  if (!skipConvert && prev !== next) {
+    const input = document.getElementById(freqId === 'F2' ? 'freqF2' : 'freqF1');
+    const cur = parseFloat(input.value);
+    if (Number.isFinite(cur) && cur > 0) {
+      const converted = next === 'khz' ? cur / 1000 : cur * 1000;
+      input.value = String(Number(converted.toFixed(4)));
+      syncWidgetSlider(input.id, input.value);
+    }
+  }
+  if (!skipConvert) calculate();
+}
+
+function syncSlider(inputId, value) {
+  document.getElementById(inputId).value = String(value);
+  calculate();
+}
+
+function syncWidgetSlider(inputId, value) {
+  const map = { freqF2: 'sliderF2', freqF1: 'sliderF1', duty: 'sliderDuty', targetN: 'sliderN' };
+  const slider = document.getElementById(map[inputId]);
+  if (!slider) return;
+  const num = parseFloat(value);
+  if (!Number.isFinite(num)) return;
+  const min = parseFloat(slider.min);
+  const max = parseFloat(slider.max);
+  slider.value = String(Math.max(min, Math.min(max, num)));
+}
+
+function changeValue(id, delta) {
+  const el = document.getElementById(id);
+  let val = parseFloat(el.value) || 0;
+  val += delta;
+
+  if (id === 'duty') {
+    val = Math.max(0.01, Math.min(99.99, val));
+    el.value = String(parseFloat(val.toFixed(2)));
+  } else if (id === 'targetN') {
+    val = Math.max(1, Math.min(500, Math.round(val)));
+    el.value = String(val);
+  } else {
+    val = Math.max(0.001, val);
+    el.value = String(parseFloat(val.toFixed(3)));
+  }
+  syncWidgetSlider(id, el.value);
+  calculate();
+}
+
+function validateAndCalc(input) {
+  let val = String(input.value).replace(',', '.').replace(/[^0-9.]/g, '');
+  const parts = val.split('.');
+  if (parts.length > 2) val = parts[0] + '.' + parts.slice(1).join('');
+  input.value = val;
+  syncWidgetSlider(input.id, val);
+  calculate();
+}
+
+function autoSync() {
+  if (!lastState || !lastState.valid) return;
+  if (currentMode === 'fromD') {
+    const idealN = Math.max(1, Math.round(1 / (2 * lastState.dFrac)));
+    const newD = Math.max(0.01, Math.min(99.99, (1 / (2 * idealN)) * 100));
+    document.getElementById('duty').value = String(parseFloat(newD.toFixed(4)));
+    syncWidgetSlider('duty', String(newD));
+  } else if (currentMode === '1toN') {
+    const newD = Math.max(0.01, Math.min(99.99, (1 / (2 * lastState.targetN)) * 100));
+    document.getElementById('duty').value = String(parseFloat(newD.toFixed(4)));
+    syncWidgetSlider('duty', String(newD));
+  } else {
+    const idealF2 = lastState.f1Khz / lastState.targetN;
+    const dispF2 = unitF2 === 'hz' ? idealF2 * 1000 : idealF2;
+    document.getElementById('freqF2').value = String(Number(dispF2.toFixed(3)));
+    syncWidgetSlider('freqF2', String(dispF2));
+  }
+  calculate();
+}
+
+function toggleConclusion() {
+  const box = document.getElementById('conclusionBox');
+  if (box.classList.toggle('open')) buildConclusion();
+}
+
+function buildConclusion() {
+  const box = document.getElementById('conclusionBox');
+  if (!lastState || !lastState.valid) {
+    box.innerHTML = '<h3>Пояснительный вывод</h3><p>Введите положительные частоты и скважность 0 &lt; D &lt; 100 %.</p>';
+    return;
+  }
+  const s = lastState;
+  const idealD = Math.min(99.99, (1 / (2 * s.targetN)) * 100);
+  const f2Out = formatFreq(s.f2Khz, unitF2);
+  const f1Out = formatFreq(s.f1Khz, unitF1);
+
+  if (currentMode === '1toN') {
+    box.innerHTML =
+      '<h3>Методика автоматического удержания 1:N</h3>' +
+      `<p>1. Вы зафиксировали резонанс катушки <b>F₁ = ${f1Out}</b> и кратность <b>1:${s.targetN}</b>.</p>` +
+      `<p>2. Генератор накачки <b>F₂</b> настроен строго на <b>${f2Out}</b> (период T₂ = ${s.T2us.toFixed(3)} мкс).</p>` +
+      `<p>3. Чтобы виртуальное окно 2D совпадало с полуволной 1/N, оптимальная скважность составляет <b>${idealD.toFixed(2)}%</b> (сейчас ${s.dPct.toFixed(2)}%).</p>`;
+  } else if (currentMode === 'fromD') {
+    const syncText = s.isInteger
+      ? `<span class="c-ok">Синхронный режим!</span> Ровно ${s.roundRatio} гармоника совпадает с F₁ (подсвечена красным в спектре).`
+      : `<span class="c-err">Некратное соотношение (${s.ratio.toFixed(2)}).</span> Нажмите «Свести D под целое N», чтобы попасть точно в целую гармонику.`;
+    box.innerHTML =
+      '<h3>Анализ от частоты F₂ и скважности D</h3>' +
+      `<p>1. При <b>F₂ = ${f2Out}</b> и <b>D = ${s.dPct.toFixed(2)}%</b> расчётная частота заполнения составляет <b>F₁ = ${f1Out}</b>.</p>` +
+      `<p>2. Длительность импульса накачки τ = <b>${s.tauUs.toFixed(3)} мкс</b>, виртуальная двойная ширина 2τ = <b>${(2 * s.tauUs).toFixed(3)} мкс</b>.</p>` +
+      `<p>3. ${syncText}</p>`;
+  } else {
+    const idealF2Out = formatFreq(s.f1Khz / s.targetN, unitF2);
+    box.innerHTML =
+      '<h3>Свободный анализ спаренных частот</h3>' +
+      `<p>1. При текущих значениях <b>F₁ = ${f1Out}</b> и <b>F₂ = ${f2Out}</b> соотношение равно <b>1:${s.ratio.toFixed(2)}</b>.</p>` +
+      `<p>2. Чтобы получить ровный шаг <b>1:${s.targetN}</b> при неизменной F₁, перестройте F₂ на <b>${idealF2Out}</b> (кнопка «Подтянуть F₂ к F₁ / N»).</p>` +
+      `<p>3. Спектр Фурье справа рассчитывается по фактической скважности <b>D = ${s.dPct.toFixed(2)}%</b>.</p>`;
+  }
+}
+
+function formatFreq(khz, unit) {
+  if (unit === 'hz') return `${(khz * 1000).toFixed(1)} Гц`;
+  return `${khz.toFixed(3)} кГц`;
+}
+
+function setText(id, val) {
+  document.getElementById(id).textContent = val;
+}
+
+function clearWithError(msg) {
+  const sb = document.getElementById('statusBox');
+  sb.className = 'status-box err';
+  sb.innerHTML = `<span class="c-err">${msg}</span>`;
+  setText('kpiT2', '—');
+  setText('kpiTau', '—');
+  setText('kpiT1', '—');
+  setText('kpiRatio', '—');
+  setText('oscNote', '—');
+  lastState = { valid: false };
+  if (document.getElementById('conclusionBox').classList.contains('open')) buildConclusion();
+  drawOscillo(lastState);
+  drawSpectrum(lastState);
+}
+
+function calculate(skipSave) {
+  const rawF2 = parseFloat(document.getElementById('freqF2').value);
+  const rawF1 = parseFloat(document.getElementById('freqF1').value);
+  const dPct = parseFloat(document.getElementById('duty').value);
+  const targetN = Math.max(1, parseInt(document.getElementById('targetN').value, 10) || 1);
+  const zoom1 = document.getElementById('zoomCheck').checked;
+
+  if (!Number.isFinite(dPct) || dPct <= 0 || dPct >= 100) {
+    clearWithError('Скважность D должна быть строго между 0 и 100 %.');
+    if (!skipSave) saveState();
+    return;
+  }
+  const dFrac = dPct / 100;
+
+  let f2Khz = unitF2 === 'hz' ? rawF2 / 1000 : rawF2;
+  let f1Khz = unitF1 === 'hz' ? rawF1 / 1000 : rawF1;
+
+  if (currentMode === 'fromD') {
+    if (!Number.isFinite(f2Khz) || f2Khz <= 0) {
+      clearWithError('Введите положительную частоту F₂ > 0.');
+      if (!skipSave) saveState();
+      return;
+    }
+    f1Khz = f2Khz / (2 * dFrac);
+    const dispF1 = unitF1 === 'hz' ? f1Khz * 1000 : f1Khz;
+    document.getElementById('freqF1').value = String(Number(dispF1.toFixed(3)));
+    syncWidgetSlider('freqF1', String(dispF1));
+  } else if (currentMode === '1toN') {
+    if (!Number.isFinite(f1Khz) || f1Khz <= 0) {
+      clearWithError('Введите положительную частоту F₁ > 0.');
+      if (!skipSave) saveState();
+      return;
+    }
+    f2Khz = f1Khz / targetN;
+    const dispF2 = unitF2 === 'hz' ? f2Khz * 1000 : f2Khz;
+    document.getElementById('freqF2').value = String(Number(dispF2.toFixed(3)));
+    syncWidgetSlider('freqF2', String(dispF2));
+  } else {
+    if (!Number.isFinite(f2Khz) || f2Khz <= 0 || !Number.isFinite(f1Khz) || f1Khz <= 0) {
+      clearWithError('Введите положительные частоты F₁ > 0 и F₂ > 0.');
+      if (!skipSave) saveState();
+      return;
+    }
+  }
+
+  const ratio = f1Khz / f2Khz;
+  const roundRatio = Math.max(1, Math.round(ratio));
+  const isInteger = Math.abs(ratio - roundRatio) < 0.005;
+
+  if (currentMode === 'fromD') {
+    document.getElementById('targetN').value = String(roundRatio);
+    syncWidgetSlider('targetN', String(roundRatio));
+  }
+
+  const T2us = 1000 / f2Khz;
+  const T1us = 1000 / f1Khz;
+  const tauUs = T2us * dFrac;
+
+  setText('kpiT2', `${T2us.toFixed(3)} мкс`);
+  setText('kpiTau', `${tauUs.toFixed(3)} мкс`);
+  setText('kpiT1', `${T1us.toFixed(3)} мкс`);
+  setText('kpiRatio', `1 : ${ratio.toFixed(2)}`);
+  setText('oscNote', zoom1 ? `0 … ${T2us.toFixed(2)} мкс (1 период)` : `0 … ${(2 * T2us).toFixed(2)} мкс (2 периода)`);
+
+  const sb = document.getElementById('statusBox');
+  const f1Txt = formatFreq(f1Khz, unitF1);
+  const f2Txt = formatFreq(f2Khz, unitF2);
+
+  if (isInteger) {
+    sb.className = 'status-box ok';
+    sb.innerHTML =
+      `<b>F₁ = ${f1Txt}</b> · <b>F₂ = ${f2Txt}</b> · Соотношение <b>1 : ${roundRatio}</b><br>` +
+      `<span class="c-ok">Синхронный режим — гармоника k=${roundRatio} точно совпадает с F₁.</span>`;
+  } else {
+    sb.className = 'status-box err';
+    const hintF2 = formatFreq(f1Khz / targetN, unitF2);
+    const tail = currentMode === 'free'
+      ? `Для ровного 1:${targetN} перестройте F₂ на <b>${hintF2}</b>.`
+      : `Нажмите «Свести D под целое N», чтобы попасть в целую кратность.`;
+    sb.innerHTML =
+      `<b>F₁ = ${f1Txt}</b> · <b>F₂ = ${f2Txt}</b> · Соотношение <b>1 : ${ratio.toFixed(2)}</b><br>` +
+      `<span class="c-err">Некратное соотношение.</span> ${tail}`;
+  }
+
+  // Fourier spectrum amplitudes for k = 1..15
+  const harmonics = [];
+  for (let k = 1; k <= MAX_HARMONICS; k++) {
+    const arg = Math.PI * k * dFrac;
+    const sinc = arg === 0 ? 1 : Math.abs(Math.sin(arg)) / arg;
+    harmonics.push({ k, freqKhz: k * f2Khz, amp: 2 * dFrac * sinc });
+  }
+
+  lastState = {
+    valid: true, f2Khz, f1Khz, dPct, dFrac, targetN, zoom1,
+    T2us, T1us, tauUs, ratio, roundRatio, isInteger, harmonics
+  };
+
+  if (document.getElementById('conclusionBox').classList.contains('open')) buildConclusion();
+  drawOscillo(lastState);
+  drawSpectrum(lastState);
+  if (!skipSave) saveState();
+}
+
+function setupCanvas(id) {
+  const canvas = document.getElementById(id);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(260, Math.round(canvas.clientWidth || 520));
+  const h = Math.max(200, Math.round(canvas.clientHeight || 300));
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  return { ctx, w, h };
+}
+
+function drawOscillo(state) {
+  const pack = setupCanvas('oscilloChart');
+  if (!pack) return;
+  const { ctx, w, h } = pack;
+  const grid = getCssVar('--grid-line', '#1e293b');
+  const tick = getCssVar('--tick-color', '#94a3b8');
+  const accent = getCssVar('--accent', '#38bdf8');
+  const ok = getCssVar('--ok', '#34d399');
+  const okSoft = getCssVar('--ok-soft', 'rgba(52, 211, 153, 0.14)');
+  const amber = getCssVar('--amber', '#fbbf24');
+  const violet = getCssVar('--violet', '#a78bfa');
+
+  const padL = 42, padR = 14, padT = 16, padB = 34;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const yMin = -1.25, yMax = 1.45;
+  const toY = (v) => padT + ((yMax - v) / (yMax - yMin)) * plotH;
+
+  ctx.strokeStyle = grid;
+  ctx.lineWidth = 1;
+  ctx.fillStyle = tick;
+  ctx.font = '10.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  [-1, -0.5, 0, 0.5, 1, 1.2].forEach((yv) => {
+    const py = Math.round(toY(yv)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(w - padR, py); ctx.stroke();
+    ctx.fillText(yv.toFixed(1), padL - 6, py);
+  });
+
+  if (!state || !state.valid) {
+    ctx.textAlign = 'center';
+    ctx.fillText('Нет корректных данных', padL + plotW / 2, padT + plotH / 2);
+    return;
+  }
+
+  const { T2us, T1us, tauUs, zoom1, ratio } = state;
+  const tMax = zoom1 ? T2us : 2 * T2us;
+  const toX = (t) => padL + (t / tMax) * plotW;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (let i = 0; i <= 4; i++) {
+    const tv = (tMax * i) / 4;
+    const px = Math.round(toX(tv)) + 0.5;
+    ctx.strokeStyle = grid;
+    ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, h - padB); ctx.stroke();
+    ctx.fillStyle = tick;
+    ctx.fillText(tv >= 100 ? tv.toFixed(0) : tv.toFixed(1), px, h - padB + 6);
+  }
+  ctx.textAlign = 'right';
+  ctx.fillText('мкс', w - padR, h - 13);
+
+  const periods = zoom1 ? 1 : 2;
+  const y0 = toY(0);
+  const yPulse = toY(1.2);
+
+  // Real pulse & virtual second half (per T2 period)
+  for (let p = 0; p < periods; p++) {
+    const start = p * T2us;
+    const px1 = toX(start);
+    const px2 = toX(Math.min(start + tauUs, start + T2us));
+    const px3 = toX(Math.min(start + 2 * tauUs, start + T2us));
+
+    // Real pulse fill + outline
+    ctx.fillStyle = okSoft;
+    ctx.fillRect(px1, yPulse, Math.max(1, px2 - px1), y0 - yPulse);
+    ctx.strokeStyle = ok;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(px1, y0); ctx.lineTo(px1, yPulse); ctx.lineTo(px2, yPulse); ctx.lineTo(px2, y0);
+    ctx.stroke();
+
+    // Virtual twin dashed amber
+    if (px3 > px2) {
+      ctx.save();
+      ctx.strokeStyle = amber;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(px2, y0); ctx.lineTo(px2, yPulse); ctx.lineTo(px3, yPulse); ctx.lineTo(px3, y0);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Carrier waves F1 (adaptive sampling)
+  const totalCycles = ratio * periods;
+  if (totalCycles <= 140) {
+    const samples = Math.max(600, Math.min(3600, Math.round(Math.max(totalCycles, 1) * 40)));
+    ctx.strokeStyle = violet;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i <= samples; i++) {
+      const t = (i / samples) * tMax;
+      const env = Math.abs(Math.sin(Math.PI * (t / T2us)));
+      const y = Math.sin(2 * Math.PI * (t / T1us)) * env;
+      const px = toX(t);
+      const py = toY(y);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  } else {
+    // Clean shaded envelope when ratio is very large
+    ctx.fillStyle = 'rgba(167, 139, 250, 0.25)';
+    ctx.beginPath();
+    const s = 320;
+    for (let i = 0; i <= s; i++) {
+      const t = (i / s) * tMax;
+      const env = Math.abs(Math.sin(Math.PI * (t / T2us)));
+      if (i === 0) ctx.moveTo(toX(t), toY(env));
+      else ctx.lineTo(toX(t), toY(env));
+    }
+    for (let i = s; i >= 0; i--) {
+      const t = (i / s) * tMax;
+      const env = -Math.abs(Math.sin(Math.PI * (t / T2us)));
+      ctx.lineTo(toX(t), toY(env));
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Envelope F2 (|sin|)
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  const envSteps = 400;
+  for (let i = 0; i <= envSteps; i++) {
+    const t = (i / envSteps) * tMax;
+    const env = Math.abs(Math.sin(Math.PI * (t / T2us)));
+    const px = toX(t);
+    const py = toY(env);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+}
+
+function drawSpectrum(state) {
+  const pack = setupCanvas('spectrumChart');
+  if (!pack) return;
+  const { ctx, w, h } = pack;
+  const grid = getCssVar('--grid-line', '#1e293b');
+  const tick = getCssVar('--tick-color', '#94a3b8');
+  const accent = getCssVar('--accent', '#38bdf8');
+  const rose = getCssVar('--rose', '#f43f5e');
+
+  const padL = 42, padR = 12, padT = 22, padB = 38;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+
+  if (!state || !state.valid) {
+    ctx.strokeStyle = grid;
+    ctx.strokeRect(padL + 0.5, padT + 0.5, plotW, plotH);
+    ctx.fillStyle = tick;
+    ctx.font = '10.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('Нет данных для спектра', padL + plotW / 2, padT + plotH / 2);
+    return;
+  }
+
+  const { harmonics, isInteger, roundRatio } = state;
+  const maxAmp = Math.max(...harmonics.map((x) => x.amp), 0.08);
+  const yMax = Math.max(0.1, Math.ceil((maxAmp * 1.25) * 10) / 10);
+  const toY = (v) => padT + ((yMax - v) / yMax) * plotH;
+
+  ctx.font = '10.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i <= 4; i++) {
+    const yv = (yMax * i) / 4;
+    const py = Math.round(toY(yv)) + 0.5;
+    ctx.strokeStyle = grid;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(w - padR, py); ctx.stroke();
+    ctx.fillStyle = tick;
+    ctx.fillText(yv.toFixed(2), padL - 6, py);
+  }
+
+  const n = harmonics.length;
+  const slotW = plotW / n;
+  const barW = Math.max(8, Math.min(24, slotW * 0.66));
+  const baseY = toY(0);
+
+  harmonics.forEach((item, i) => {
+    const isHit = isInteger && item.k === roundRatio;
+    const cx = padL + slotW * i + slotW / 2;
+    const x = cx - barW / 2;
+    const topY = toY(item.amp);
+    const barH = Math.max(1, baseY - topY);
+
+    ctx.fillStyle = isHit ? rose : accent;
+    ctx.fillRect(x, topY, barW, barH);
+
+    // Value label for matched bar or tallest bars (skip if overcrowded)
+    if (isHit || barW >= 18) {
+      ctx.fillStyle = isHit ? rose : tick;
+      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(item.amp.toFixed(2), cx, topY - 3);
+    }
+
+    ctx.fillStyle = isHit ? rose : tick;
+    ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(String(item.k), cx, baseY + 6);
+  });
+
+  ctx.fillStyle = tick;
+  ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('гармоника k', w - padR, h - 4);
+}
+
+function saveState() {
+  try {
+    const data = {
+      mode: currentMode,
+      freqF2: document.getElementById('freqF2').value,
+      unitF2,
+      freqF1: document.getElementById('freqF1').value,
+      unitF1,
+      duty: document.getElementById('duty').value,
+      targetN: document.getElementById('targetN').value,
+      zoom: document.getElementById('zoomCheck').checked,
+      theme: document.documentElement.getAttribute('data-theme') || 'dark'
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch (_) {}
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return;
+    if (p.theme === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+      document.getElementById('themeBtn').textContent = 'Ночь';
+    }
+    if (p.unitF2 === 'hz' || p.unitF2 === 'khz') setUnit('F2', p.unitF2, true);
+    if (p.unitF1 === 'hz' || p.unitF1 === 'khz') setUnit('F1', p.unitF1, true);
+    if (p.freqF2 != null) { document.getElementById('freqF2').value = String(p.freqF2); syncWidgetSlider('freqF2', p.freqF2); }
+    if (p.freqF1 != null) { document.getElementById('freqF1').value = String(p.freqF1); syncWidgetSlider('freqF1', p.freqF1); }
+    if (p.duty != null) { document.getElementById('duty').value = String(p.duty); syncWidgetSlider('duty', p.duty); }
+    if (p.targetN != null) { document.getElementById('targetN').value = String(p.targetN); syncWidgetSlider('targetN', p.targetN); }
+    if (typeof p.zoom === 'boolean') document.getElementById('zoomCheck').checked = p.zoom;
+    currentMode = (p.mode === '1toN' || p.mode === 'free') ? p.mode : 'fromD';
+  } catch (_) {}
+}
+
+function resetDefaults() {
+  setUnit('F2', DEFAULTS.unitF2, true);
+  setUnit('F1', DEFAULTS.unitF1, true);
+  document.getElementById('freqF2').value = DEFAULTS.freqF2;
+  document.getElementById('freqF1').value = DEFAULTS.freqF1;
+  document.getElementById('duty').value = DEFAULTS.duty;
+  document.getElementById('targetN').value = DEFAULTS.targetN;
+  document.getElementById('zoomCheck').checked = DEFAULTS.zoom;
+  syncWidgetSlider('freqF2', DEFAULTS.freqF2);
+  syncWidgetSlider('freqF1', DEFAULTS.freqF1);
+  syncWidgetSlider('duty', DEFAULTS.duty);
+  syncWidgetSlider('targetN', DEFAULTS.targetN);
+  setMode(DEFAULTS.mode);
+}
+
+window.addEventListener('resize', () => {
+  drawOscillo(lastState);
+  drawSpectrum(lastState);
+});
+
+loadState();
+setMode(currentMode, true);
+</script>
+</body>
+</html>

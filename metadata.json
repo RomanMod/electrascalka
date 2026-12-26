@@ -1,0 +1,6 @@
+{
+  "name": "Калькулятор Катушки Теслы",
+  "description": "Инженерный калькулятор резонансной катушки Теслы с автоподбором конфигураций, визуализацией, сравнением и пресетами.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Обычные катушки и кольца — Калькулятор</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --surface: #0d1526;
+    --surface-2: #111c33;
+    --border: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #f59e0b;
+    --warn: #fbbf24;
+    --input-bg: #09101f;
+  }
+  [data-theme="light"] {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-2: #d97706;
+    --warn: #b45309;
+    --input-bg: #f8fafc;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif; line-height: 1.45; }
+  .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 18px 20px 36px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 20px; }
+  header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+  .header-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+  .actions { display: flex; gap: 8px; }
+  button, select, input { font-family: inherit; }
+  .btn { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.84rem; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-active { border-color: var(--accent); background: rgba(56,189,248,0.12); color: var(--accent); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: minmax(300px, 410px) 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 18px; }
+  .panel h2 { margin: 0 0 12px; font-size: 0.96rem; font-weight: 600; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px; }
+  .seg .btn { padding: 8px 6px; text-align: center; font-size: 0.8rem; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  input[type="number"], select { width: 100%; padding: 9px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--input-bg); color: var(--text); font-size: 0.92rem; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  .hero-res { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .hero-label { font-size: 0.76rem; color: var(--muted); margin-bottom: 4px; }
+  .hero-val { font-size: 1.9rem; font-weight: 700; color: var(--accent); }
+  .hero-unit { font-size: 0.95rem; color: var(--muted); margin-left: 6px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+  @media (max-width: 560px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 11px 12px; }
+  .kpi-k { font-size: 0.74rem; color: var(--muted); }
+  .kpi-v { font-size: 1.05rem; font-weight: 600; margin-top: 2px; }
+  .svg-box { display: flex; flex-direction: column; align-items: center; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; padding: 14px; margin-top: 12px; }
+  .note { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
+  .warn { font-size: 0.82rem; color: var(--warn); margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Обычные катушки и кольца</h1>
+      <div class="header-sub">Однослойная катушка, многослойная намотка (Уилер) и ферритовые/порошковые кольца (AL и μr)</div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="themeBtn" onclick="toggleTheme()">День</button>
+      <button type="button" class="btn" onclick="goHome()">← На главную</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Тип катушки</h2>
+      <div class="seg" role="tablist">
+        <button type="button" class="btn btn-active" id="tabSingle" onclick="setKind('single')">1 слой</button>
+        <button type="button" class="btn" id="tabMulti" onclick="setKind('multi')">Многослой</button>
+        <button type="button" class="btn" id="tabToroid" onclick="setKind('toroid')">Кольцо (тор)</button>
+      </div>
+
+      <div id="fieldsSingle">
+        <div class="two">
+          <div class="field"><label for="sD">Диаметр каркаса (мм)</label><input type="number" id="sD" value="25" min="1" step="0.5" oninput="calc()"></div>
+          <div class="field"><label for="sLen">Длина намотки (мм)</label><input type="number" id="sLen" value="40" min="0.5" step="0.5" oninput="calc()"></div>
+        </div>
+        <div class="two">
+          <div class="field"><label for="sN">Число витков N</label><input type="number" id="sN" value="30" min="1" step="1" oninput="calc()"></div>
+          <div class="field"><label for="sTargetL">Или цель L (мкГн)</label><input type="number" id="sTargetL" value="" placeholder="авто N" min="0.01" step="any" oninput="calc()"></div>
+        </div>
+      </div>
+
+      <div id="fieldsMulti" style="display:none;">
+        <div class="two">
+          <div class="field"><label for="mDin">Внутр. диаметр (мм)</label><input type="number" id="mDin" value="15" min="1" step="0.5" oninput="calc()"></div>
+          <div class="field"><label for="mThick">Толщина намотки (мм)</label><input type="number" id="mThick" value="8" min="0.5" step="0.5" oninput="calc()"></div>
+        </div>
+        <div class="two">
+          <div class="field"><label for="mLen">Длина каркаса (мм)</label><input type="number" id="mLen" value="20" min="0.5" step="0.5" oninput="calc()"></div>
+          <div class="field"><label for="mN">Число витков N</label><input type="number" id="mN" value="120" min="1" step="1" oninput="calc()"></div>
+        </div>
+      </div>
+
+      <div id="fieldsToroid" style="display:none;">
+        <div class="field">
+          <label for="tMode">Способ расчёта кольца</label>
+          <select id="tMode" onchange="toggleTorMode(); calc();">
+            <option value="al" selected>По коэффициенту AL (нГн/вит²)</option>
+            <option value="geom">По размерам и проницаемости μr</option>
+          </select>
+        </div>
+        <div id="torAlBox" class="field">
+          <label for="tAL">AL сердечника (нГн/вит²)</label>
+          <input type="number" id="tAL" value="1600" min="1" step="10" oninput="calc()">
+        </div>
+        <div id="torGeomBox" style="display:none;">
+          <div class="two">
+            <div class="field"><label for="tOD">Внеш. OD (мм)</label><input type="number" id="tOD" value="31" min="2" step="0.5" oninput="calc()"></div>
+            <div class="field"><label for="tID">Внутр. ID (мм)</label><input type="number" id="tID" value="19" min="1" step="0.5" oninput="calc()"></div>
+          </div>
+          <div class="two">
+            <div class="field"><label for="tH">Высота H (мм)</label><input type="number" id="tH" value="8" min="0.5" step="0.5" oninput="calc()"></div>
+            <div class="field"><label for="tMu">Проницаемость μr</label><input type="number" id="tMu" value="2000" min="1" step="10" oninput="calc()"></div>
+          </div>
+        </div>
+        <div class="two">
+          <div class="field"><label for="tN">Число витков N</label><input type="number" id="tN" value="15" min="1" step="1" oninput="calc()"></div>
+          <div class="field"><label for="tTargetL">Или цель L (мкГн)</label><input type="number" id="tTargetL" value="" placeholder="авто N" min="0.01" step="any" oninput="calc()"></div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="wireD">Диаметр провода по меди (мм, для оценки R_DC и длины)</label>
+        <input type="number" id="wireD" value="0.5" min="0.05" step="0.05" oninput="calc()">
+      </div>
+      <div class="note">
+        Если указать целевую индуктивность L (для 1-слойной катушки или кольца), калькулятор сам подберёт число витков N.
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="hero-res">
+        <div class="hero-label" id="heroLabel">Индуктивность L</div>
+        <div class="mono"><span class="hero-val" id="heroVal">—</span><span class="hero-unit" id="heroUnit">мкГн</span></div>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-k">Число витков N</div><div class="kpi-v mono" id="outN">—</div></div>
+        <div class="kpi"><div class="kpi-k">Длина провода</div><div class="kpi-v mono" id="outLen">—</div></div>
+        <div class="kpi"><div class="kpi-k">Сопротивление R_DC</div><div class="kpi-v mono" id="outRdc">—</div></div>
+        <div class="kpi"><div class="kpi-k">Доп. параметр</div><div class="kpi-v mono" id="outExtra">—</div></div>
+        <div class="kpi"><div class="kpi-k">В мГн</div><div class="kpi-v mono" id="outMh">—</div></div>
+        <div class="kpi"><div class="kpi-k">В нГн</div><div class="kpi-v mono" id="outNh">—</div></div>
+      </div>
+      <div id="warnBox" class="warn"></div>
+      <div class="svg-box">
+        <svg viewBox="0 0 360 155" width="100%" style="max-width:360px; height:auto;" id="indSvg" aria-label="Эскиз катушки"></svg>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const KEY = 'lab_inductors_v1';
+const RHO_CU = 1.724e-8;
+let kind = 'single';
+
+function goHome() {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'COIL_SWITCH_MODULE', moduleId: 'home' }, window.location.origin);
+  } else {
+    window.location.href = '/';
+  }
+}
+function toggleTheme() {
+  const h = document.documentElement;
+  const light = h.getAttribute('data-theme') === 'light';
+  h.setAttribute('data-theme', light ? 'dark' : 'light');
+  document.getElementById('themeBtn').textContent = light ? 'День' : 'Ночь';
+  save();
+}
+function setKind(k) {
+  kind = k;
+  document.getElementById('tabSingle').classList.toggle('btn-active', k === 'single');
+  document.getElementById('tabMulti').classList.toggle('btn-active', k === 'multi');
+  document.getElementById('tabToroid').classList.toggle('btn-active', k === 'toroid');
+  document.getElementById('fieldsSingle').style.display = k === 'single' ? '' : 'none';
+  document.getElementById('fieldsMulti').style.display = k === 'multi' ? '' : 'none';
+  document.getElementById('fieldsToroid').style.display = k === 'toroid' ? '' : 'none';
+  calc();
+}
+function toggleTorMode() {
+  const m = document.getElementById('tMode').value;
+  document.getElementById('torAlBox').style.display = m === 'al' ? '' : 'none';
+  document.getElementById('torGeomBox').style.display = m === 'geom' ? '' : 'none';
+}
+function calc() {
+  const wd = Math.max(0.05, parseFloat(document.getElementById('wireD').value) || 0.5);
+  let L_uH = 0, N = 0, wireLenM = 0, extraTxt = '—', warn = '';
+
+  if (kind === 'single') {
+    const D = parseFloat(document.getElementById('sD').value);
+    const len = parseFloat(document.getElementById('sLen').value);
+    const tL = parseFloat(document.getElementById('sTargetL').value);
+    if (!(D > 0 && len > 0)) return;
+    const r_in = (D + wd) / 2 / 25.4;
+    const l_in = len / 25.4;
+    if (Number.isFinite(tL) && tL > 0) {
+      N = Math.max(1, Math.sqrt(tL * (9 * r_in + 10 * l_in) / (r_in * r_in)));
+      L_uH = tL;
+      document.getElementById('heroLabel').textContent = 'Требуемое число витков N';
+      document.getElementById('heroVal').textContent = N.toFixed(1);
+      document.getElementById('heroUnit').textContent = 'витков';
+    } else {
+      N = Math.max(1, parseFloat(document.getElementById('sN').value) || 1);
+      L_uH = (r_in * r_in * N * N) / (9 * r_in + 10 * l_in);
+      document.getElementById('heroLabel').textContent = 'Индуктивность L';
+      document.getElementById('heroVal').textContent = L_uH >= 100 ? L_uH.toFixed(1) : L_uH.toFixed(2);
+      document.getElementById('heroUnit').textContent = 'мкГн';
+    }
+    wireLenM = (N * Math.PI * (D + wd)) / 1000;
+    extraTxt = `шаг ${(len / N).toFixed(2)} мм`;
+    if (len / N < wd * 0.95) warn = 'Провод выбранного диаметра не поместится на заданной длине в один слой.';
+    drawSingle(D, len, N);
+  } else if (kind === 'multi') {
+    const dIn = parseFloat(document.getElementById('mDin').value);
+    const c = parseFloat(document.getElementById('mThick').value);
+    const b = parseFloat(document.getElementById('mLen').value);
+    N = Math.max(1, parseFloat(document.getElementById('mN').value) || 1);
+    if (!(dIn > 0 && c > 0 && b > 0)) return;
+    const rAvgIn = ((dIn + c) / 2) / 25.4;
+    const cIn = c / 25.4;
+    const bIn = b / 25.4;
+    L_uH = (0.8 * rAvgIn * rAvgIn * N * N) / (6 * rAvgIn + 9 * bIn + 10 * cIn);
+    wireLenM = (N * Math.PI * (dIn + c)) / 1000;
+    extraTxt = `Øвнеш ${(dIn + 2 * c).toFixed(1)} мм`;
+    document.getElementById('heroLabel').textContent = 'Индуктивность L (Уилер, многослой)';
+    document.getElementById('heroVal').textContent = L_uH >= 100 ? L_uH.toFixed(1) : L_uH.toFixed(2);
+    document.getElementById('heroUnit').textContent = 'мкГн';
+    drawMulti(dIn, c, b);
+  } else {
+    const tMode = document.getElementById('tMode').value;
+    let alNh = 0;
+    let avgTurnMm = 40;
+    if (tMode === 'al') {
+      alNh = Math.max(1, parseFloat(document.getElementById('tAL').value) || 1);
+    } else {
+      const od = parseFloat(document.getElementById('tOD').value);
+      const id = parseFloat(document.getElementById('tID').value);
+      const h = parseFloat(document.getElementById('tH').value);
+      const mu = parseFloat(document.getElementById('tMu').value);
+      if (!(od > id && id > 0 && h > 0 && mu > 0)) return;
+      alNh = 0.2 * mu * h * Math.log(od / id);
+      avgTurnMm = 2 * h + (od - id);
+    }
+    const tL = parseFloat(document.getElementById('tTargetL').value);
+    if (Number.isFinite(tL) && tL > 0) {
+      N = Math.max(1, Math.sqrt((tL * 1000) / alNh));
+      L_uH = tL;
+      document.getElementById('heroLabel').textContent = 'Требуемое число витков N';
+      document.getElementById('heroVal').textContent = N.toFixed(1);
+      document.getElementById('heroUnit').textContent = 'витков';
+    } else {
+      N = Math.max(1, parseFloat(document.getElementById('tN').value) || 1);
+      L_uH = (alNh * N * N) / 1000;
+      document.getElementById('heroLabel').textContent = 'Индуктивность L на кольце';
+      document.getElementById('heroVal').textContent = L_uH >= 100 ? L_uH.toFixed(1) : L_uH.toFixed(2);
+      document.getElementById('heroUnit').textContent = 'мкГн';
+    }
+    wireLenM = (N * avgTurnMm) / 1000;
+    extraTxt = `AL = ${alNh.toFixed(0)} нГн/вит²`;
+    drawToroid(alNh, N);
+  }
+
+  const areaM2 = Math.PI * Math.pow(wd / 2000, 2);
+  const rDc = (RHO_CU * wireLenM) / areaM2;
+  document.getElementById('outN').textContent = N % 1 === 0 ? String(N) : N.toFixed(1);
+  document.getElementById('outLen').textContent = wireLenM.toFixed(2) + ' м';
+  document.getElementById('outRdc').textContent = rDc.toFixed(rDc < 1 ? 3 : 2) + ' Ом';
+  document.getElementById('outExtra').textContent = extraTxt;
+  document.getElementById('outMh').textContent = (L_uH / 1000).toFixed(3) + ' мГн';
+  document.getElementById('outNh').textContent = (L_uH * 1000).toFixed(0) + ' нГн';
+  document.getElementById('warnBox').textContent = warn;
+  save();
+}
+
+function drawSingle(D, len, N) {
+  let coils = '';
+  const show = Math.min(18, Math.max(4, Math.round(N)));
+  for (let i = 0; i < show; i++) {
+    const x = 96 + (i / (show - 1)) * 168;
+    coils += `<line x1="${x.toFixed(1)}" y1="42" x2="${x.toFixed(1)}" y2="108" stroke="#f59e0b" stroke-width="2.4"/>`;
+  }
+  document.getElementById('indSvg').innerHTML =
+    `<rect x="86" y="42" width="188" height="66" rx="4" fill="none" stroke="#94a3b8" stroke-width="1.4"/>${coils}` +
+    `<text x="180" y="135" text-anchor="middle" fill="#94a3b8" font-size="11.5" font-family="ui-monospace, monospace">Ø${D} мм × L=${len} мм · ${N.toFixed(N % 1 === 0 ? 0 : 1)} вит.</text>`;
+}
+function drawMulti(dIn, c, b) {
+  document.getElementById('indSvg').innerHTML =
+    `<rect x="108" y="30" width="144" height="22" fill="#f59e0b" fill-opacity="0.35" stroke="#f59e0b" stroke-width="1.8"/>` +
+    `<rect x="108" y="92" width="144" height="22" fill="#f59e0b" fill-opacity="0.35" stroke="#f59e0b" stroke-width="1.8"/>` +
+    `<line x1="94" y1="52" x2="266" y2="52" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="4 3"/>` +
+    `<line x1="94" y1="92" x2="266" y2="92" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="4 3"/>` +
+    `<text x="180" y="140" text-anchor="middle" fill="#94a3b8" font-size="11.5" font-family="ui-monospace, monospace">Øвн ${dIn} · толщ. ${c} · шир. ${b} мм</text>`;
+}
+function drawToroid(al, N) {
+  document.getElementById('indSvg').innerHTML =
+    `<circle cx="180" cy="70" r="46" fill="none" stroke="#64748b" stroke-width="18"/>` +
+    `<circle cx="180" cy="70" r="46" fill="none" stroke="#f59e0b" stroke-width="20" stroke-dasharray="3 6"/>` +
+    `<text x="180" y="142" text-anchor="middle" fill="#94a3b8" font-size="11.5" font-family="ui-monospace, monospace">AL = ${al.toFixed(0)} нГн/вит² · ${N.toFixed(N % 1 === 0 ? 0 : 1)} вит.</text>`;
+}
+function save() {
+  try {
+    const ids = ['sD','sLen','sN','sTargetL','mDin','mThick','mLen','mN','tMode','tAL','tOD','tID','tH','tMu','tN','tTargetL','wireD'];
+    const data = { theme: document.documentElement.getAttribute('data-theme') || 'dark', kind };
+    ids.forEach(id => data[id] = document.getElementById(id).value);
+    localStorage.setItem(KEY, JSON.stringify(data));
+  } catch (_) {}
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return;
+    if (p.theme === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+      document.getElementById('themeBtn').textContent = 'Ночь';
+    }
+    Object.keys(p).forEach(k => {
+      const el = document.getElementById(k);
+      if (el && p[k] != null) el.value = String(p[k]);
+    });
+    if (p.kind === 'single' || p.kind === 'multi' || p.kind === 'toroid') kind = p.kind;
+  } catch (_) {}
+}
+load();
+toggleTorMode();
+setKind(kind);
+</script>
+</body>
+</html>

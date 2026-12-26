@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MMC-банк конденсаторов — Калькулятор</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --surface: #0d1526;
+    --surface-2: #111c33;
+    --border: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #f59e0b;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --err: #f87171;
+    --input-bg: #09101f;
+  }
+  [data-theme="light"] {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-2: #d97706;
+    --ok: #059669;
+    --warn: #b45309;
+    --err: #dc2626;
+    --input-bg: #f8fafc;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif; line-height: 1.45; }
+  .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 18px 20px 36px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 20px; }
+  header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+  .header-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+  .actions { display: flex; gap: 8px; }
+  button, select, input { font-family: inherit; }
+  .btn { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.84rem; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .grid { display: grid; grid-template-columns: minmax(300px, 410px) 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 18px; }
+  .panel h2 { margin: 0 0 12px; font-size: 0.96rem; font-weight: 600; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  input[type="number"], select { width: 100%; padding: 9px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--input-bg); color: var(--text); font-size: 0.92rem; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  .hero-res { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .hero-label { font-size: 0.76rem; color: var(--muted); margin-bottom: 4px; }
+  .hero-val { font-size: 1.9rem; font-weight: 700; color: var(--accent); }
+  .hero-unit { font-size: 0.95rem; color: var(--muted); margin-left: 6px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+  @media (max-width: 560px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 11px 12px; }
+  .kpi-k { font-size: 0.74rem; color: var(--muted); }
+  .kpi-v { font-size: 1.05rem; font-weight: 600; margin-top: 2px; }
+  .svg-box { display: flex; flex-direction: column; align-items: center; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; padding: 14px; margin-top: 12px; overflow-x: auto; }
+  .note { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
+  .warn { font-size: 0.82rem; color: var(--warn); margin-top: 8px; }
+  .err { color: var(--err); }
+  .ok { color: var(--ok); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>MMC-банк конденсаторов</h1>
+      <div class="header-sub">Сборка высоковольтного банка: матрица последовательно × параллельно, запас по напряжению, энергия и резисторы разряда</div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="themeBtn" onclick="toggleTheme()">День</button>
+      <button type="button" class="btn" onclick="goHome()">← На главную</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Один конденсатор в матрице</h2>
+      <div class="two">
+        <div class="field">
+          <label for="capOne">Ёмкость C₁ (нФ)</label>
+          <input type="number" id="capOne" value="150" min="0.1" step="1" oninput="calc()">
+        </div>
+        <div class="field">
+          <label for="voltOne">Рабочее DC V₁ (В)</label>
+          <input type="number" id="voltOne" value="2000" min="50" step="100" oninput="calc()">
+        </div>
+      </div>
+
+      <h2>Схема включения</h2>
+      <div class="two">
+        <div class="field">
+          <label for="nSer">Последовательно (в ветви)</label>
+          <input type="number" id="nSer" value="10" min="1" max="100" step="1" oninput="calc()">
+        </div>
+        <div class="field">
+          <label for="nPar">Параллельно (ветвей)</label>
+          <input type="number" id="nPar" value="2" min="1" max="50" step="1" oninput="calc()">
+        </div>
+      </div>
+
+      <h2>Проверка под задачу</h2>
+      <div class="two">
+        <div class="field">
+          <label for="targetV">Рабочее пик. напряжение (В)</label>
+          <input type="number" id="targetV" value="14000" min="0" step="500" oninput="calc()">
+        </div>
+        <div class="field">
+          <label for="bleedM">Резистор разряда (МОм)</label>
+          <input type="number" id="bleedM" value="10" min="0.1" step="0.5" oninput="calc()">
+        </div>
+      </div>
+      <div class="field">
+        <label for="targetC">Целевая ёмкость C (нФ, для оценки попадания)</label>
+        <input type="number" id="targetC" value="30" min="0" step="0.5" oninput="calc()">
+      </div>
+      <button type="button" class="btn" onclick="autoPick()">Подобрать N_ser × N_par под цель</button>
+      <div class="note">
+        Выравнивающие резисторы (bleed) ставят параллельно каждому конденсатору в цепочке для снятия остаточного заряда.
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="hero-res">
+        <div class="hero-label">Итоговая ёмкость банка MMC</div>
+        <div class="mono"><span class="hero-val" id="outC">—</span><span class="hero-unit">нФ</span></div>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-k">Всего конденсаторов</div><div class="kpi-v mono" id="outTotal">—</div></div>
+        <div class="kpi"><div class="kpi-k">Макс. напряжение банка</div><div class="kpi-v mono" id="outV">—</div></div>
+        <div class="kpi"><div class="kpi-k">Запас по напряжению</div><div class="kpi-v mono" id="outMargin">—</div></div>
+        <div class="kpi"><div class="kpi-k">Энергия (при рабочем V)</div><div class="kpi-v mono" id="outE">—</div></div>
+        <div class="kpi"><div class="kpi-k">Время разряда (≈5τ)</div><div class="kpi-v mono" id="outTau">—</div></div>
+        <div class="kpi"><div class="kpi-k">Мощность на 1 резисторе</div><div class="kpi-v mono" id="outPb">—</div></div>
+      </div>
+      <div id="warnBox" class="warn"></div>
+
+      <div class="svg-box">
+        <svg viewBox="0 0 460 190" width="100%" style="max-width:460px; height:auto;" id="mmcSvg" aria-label="Схема соединения MMC-банка"></svg>
+        <div class="note" id="svgCap">Показан фрагмент матрицы (последовательные цепочки × параллельные ветви)</div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const KEY = 'lab_mmc_bank_v1';
+
+function goHome() {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'COIL_SWITCH_MODULE', moduleId: 'home' }, window.location.origin);
+  } else {
+    window.location.href = '/';
+  }
+}
+function toggleTheme() {
+  const h = document.documentElement;
+  const light = h.getAttribute('data-theme') === 'light';
+  h.setAttribute('data-theme', light ? 'dark' : 'light');
+  document.getElementById('themeBtn').textContent = light ? 'День' : 'Ночь';
+  save();
+}
+function autoPick() {
+  const c1 = parseFloat(document.getElementById('capOne').value);
+  const v1 = parseFloat(document.getElementById('voltOne').value);
+  const tv = parseFloat(document.getElementById('targetV').value);
+  const tc = parseFloat(document.getElementById('targetC').value);
+  if (!(c1 > 0 && v1 > 0 && tc > 0)) return;
+  const minSer = tv > 0 ? Math.max(1, Math.ceil((tv * 1.25) / v1)) : 1;
+  const bestPar = Math.max(1, Math.round((tc * minSer) / c1));
+  document.getElementById('nSer').value = Math.min(100, minSer);
+  document.getElementById('nPar').value = Math.min(50, bestPar);
+  calc();
+}
+function calc() {
+  const c1 = parseFloat(document.getElementById('capOne').value);
+  const v1 = parseFloat(document.getElementById('voltOne').value);
+  const nSer = Math.max(1, Math.round(parseFloat(document.getElementById('nSer').value) || 1));
+  const nPar = Math.max(1, Math.round(parseFloat(document.getElementById('nPar').value) || 1));
+  const tV = Math.max(0, parseFloat(document.getElementById('targetV').value) || 0);
+  const tC = Math.max(0, parseFloat(document.getElementById('targetC').value) || 0);
+  const bleedM = Math.max(0.05, parseFloat(document.getElementById('bleedM').value) || 10);
+  if (!(c1 > 0 && v1 > 0)) return;
+
+  const cTot = (c1 * nPar) / nSer;
+  const vTot = v1 * nSer;
+  const totalParts = nSer * nPar;
+  const vWork = tV > 0 ? tV : vTot;
+  const eJ = 0.5 * (cTot * 1e-9) * vWork * vWork;
+  const vPerCap = vWork / nSer;
+  const bleedOhm = bleedM * 1e6;
+  const pBleed = (vPerCap * vPerCap) / bleedOhm;
+  const tau5 = 5 * bleedOhm * (c1 * 1e-9); // per cap RC discharge
+
+  document.getElementById('outC').textContent = cTot >= 100 ? cTot.toFixed(1) : cTot.toFixed(2);
+  document.getElementById('outTotal').textContent = `${totalParts} шт (${nSer}×${nPar})`;
+  document.getElementById('outV').textContent = vTot >= 1000 ? (vTot / 1000).toFixed(1) + ' кВ' : vTot.toFixed(0) + ' В';
+
+  const marginEl = document.getElementById('outMargin');
+  marginEl.className = 'kpi-v mono';
+  if (tV > 0) {
+    const m = (vTot / tV - 1) * 100;
+    marginEl.textContent = (m >= 0 ? '+' : '') + m.toFixed(0) + '%';
+    marginEl.classList.add(m < 0 ? 'err' : m < 25 ? 'warn' : 'ok');
+  } else {
+    marginEl.textContent = '—';
+  }
+  document.getElementById('outE').textContent = eJ.toFixed(eJ >= 10 ? 1 : 2) + ' Дж';
+  document.getElementById('outTau').textContent = tau5.toFixed(1) + ' с';
+  document.getElementById('outPb').textContent = pBleed >= 1 ? pBleed.toFixed(2) + ' Вт' : (pBleed * 1000).toFixed(0) + ' мВт';
+
+  const warns = [];
+  if (tV > 0 && vTot < tV) warns.push('Недостаточно напряжения: банк может быть пробит — увеличьте число последовательных ступеней.');
+  else if (tV > 0 && vTot < tV * 1.25) warns.push('Запас по напряжению менее 25% — для импульсных/резонансных режимов желательно не менее +25…50%.');
+  if (pBleed > 0.5) warns.push(`На каждом выравнивающем резисторе выделяется ${pBleed.toFixed(2)} Вт — ставьте резисторы не слабее ${(pBleed * 2).toFixed(1)} Вт.`);
+  if (tC > 0) {
+    const diff = ((cTot - tC) / tC) * 100;
+    if (Math.abs(diff) > 5) warns.push(`Отклонение от целевой ёмкости ${tC} нФ: ${diff >= 0 ? '+' : ''}${diff.toFixed(1)}%.`);
+  }
+  document.getElementById('warnBox').textContent = warns.join(' ');
+
+  // Draw schematic matrix (capped to 6x4 visually)
+  const cols = Math.min(nSer, 6);
+  const rows = Math.min(nPar, 4);
+  const left = 40, right = 420;
+  const topY = rows === 1 ? 95 : 34;
+  const stepY = rows === 1 ? 0 : (152 - topY) / (rows - 1);
+  const spanX = right - left;
+  const cellX = spanX / cols;
+  let s = `<line x1="${left}" y1="${topY}" x2="${left}" y2="${topY + stepY * (rows - 1)}" stroke="currentColor" stroke-width="2.2" opacity="0.7"/>`;
+  s += `<line x1="${right}" y1="${topY}" x2="${right}" y2="${topY + stepY * (rows - 1)}" stroke="currentColor" stroke-width="2.2" opacity="0.7"/>`;
+  for (let r = 0; r < rows; r++) {
+    const y = topY + r * stepY;
+    s += `<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="#38bdf8" stroke-width="1.6"/>`;
+    for (let c = 0; c < cols; c++) {
+      const cx = left + (c + 0.5) * cellX;
+      s += `<rect x="${(cx - 10).toFixed(1)}" y="${(y - 10).toFixed(1)}" width="20" height="20" fill="#09101f"/>`;
+      s += `<line x1="${(cx - 3).toFixed(1)}" y1="${(y - 9).toFixed(1)}" x2="${(cx - 3).toFixed(1)}" y2="${(y + 9).toFixed(1)}" stroke="#38bdf8" stroke-width="2.5"/>`;
+      s += `<line x1="${(cx + 3).toFixed(1)}" y1="${(y - 9).toFixed(1)}" x2="${(cx + 3).toFixed(1)}" y2="${(y + 9).toFixed(1)}" stroke="#38bdf8" stroke-width="2.5"/>`;
+    }
+  }
+  s += `<text x="230" y="180" text-anchor="middle" fill="#94a3b8" font-size="11.5" font-family="ui-monospace, monospace">${nSer} последовательно × ${nPar} параллельно = ${totalParts} шт · ${cTot.toFixed(2)} нФ / ${(vTot / 1000).toFixed(1)} кВ</text>`;
+  document.getElementById('mmcSvg').innerHTML = s;
+  save();
+}
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({
+      theme: document.documentElement.getAttribute('data-theme') || 'dark',
+      capOne: document.getElementById('capOne').value,
+      voltOne: document.getElementById('voltOne').value,
+      nSer: document.getElementById('nSer').value,
+      nPar: document.getElementById('nPar').value,
+      targetV: document.getElementById('targetV').value,
+      targetC: document.getElementById('targetC').value,
+      bleedM: document.getElementById('bleedM').value
+    }));
+  } catch (_) {}
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return;
+    if (p.theme === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+      document.getElementById('themeBtn').textContent = 'Ночь';
+    }
+    ['capOne','voltOne','nSer','nPar','targetV','targetC','bleedM'].forEach(k => {
+      if (p[k] != null) document.getElementById(k).value = String(p[k]);
+    });
+  } catch (_) {}
+}
+load();
+calc();
+</script>
+</body>
+</html>

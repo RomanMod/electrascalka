@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Параметрический резонанс — Симулятор ВЧ-пачки</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --surface: #0d1526;
+    --surface-2: #111c33;
+    --border: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --err: #f87171;
+    --canvas-bg: #060a12;
+    --grid-line: #1e293b;
+  }
+  [data-theme="light"] {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --ok: #059669;
+    --warn: #b45309;
+    --err: #dc2626;
+    --canvas-bg: #0f172a;
+    --grid-line: #334155;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    line-height: 1.45;
+  }
+  .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 18px 20px 36px; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 20px;
+  }
+  header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
+  .header-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { font-family: inherit; }
+  .btn {
+    padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-size: 0.84rem; cursor: pointer;
+    transition: border-color 0.15s, color 0.15s; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px; }
+  @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 18px; }
+  .panel h2 { margin: 0 0 14px; font-size: 0.96rem; font-weight: 600; }
+  .ctrl { margin-bottom: 16px; }
+  .ctrl:last-child { margin-bottom: 0; }
+  .ctrl label { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.86rem; color: var(--muted); margin-bottom: 6px; }
+  .val { color: var(--accent); font-weight: 600; font-size: 0.95rem; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  .tip { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
+  .result-panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 18px; margin-bottom: 18px;
+  }
+  .result-panel.success { border-color: rgba(52, 211, 153, 0.55); }
+  .result-panel.warn { border-color: rgba(251, 191, 36, 0.6); }
+  .result-panel.error { border-color: rgba(248, 113, 113, 0.6); }
+  .status-text { font-size: 1.15rem; font-weight: 600; margin-bottom: 8px; }
+  .status-text.success { color: var(--ok); }
+  .status-text.warn { color: var(--warn); }
+  .status-text.error { color: var(--err); }
+  .details { font-size: 0.9rem; color: var(--text); line-height: 1.55; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+  @media (max-width: 680px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; }
+  .kpi-k { font-size: 0.73rem; color: var(--muted); }
+  .kpi-v { font-size: 1.02rem; font-weight: 600; margin-top: 2px; }
+  .wave-label { font-size: 0.84rem; color: var(--muted); margin-bottom: 8px; display: block; }
+  canvas {
+    display: block; width: 100%; height: 210px;
+    background: var(--canvas-bg); border: 1px solid var(--border); border-radius: 6px;
+  }
+  .hi { color: var(--accent); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Параметрический резонанс: ВЧ-заполнение пачки</h1>
+      <div class="header-sub">Подбор частоты заполнения без обрыва импульсов, проверка насыщения альсифера и осциллограмма</div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="themeBtn" onclick="toggleTheme()">День</button>
+      <button type="button" class="btn" onclick="resetDefaults()">Сброс</button>
+      <button type="button" class="btn" onclick="goHome()">← На главную</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Частоты и тайминги</h2>
+      <div class="ctrl">
+        <label for="f_fill"><span>Рабочая частота заполнения (f<sub>fill</sub>)</span><span class="val mono"><span id="f_fill_val">160</span> кГц</span></label>
+        <input type="range" id="f_fill" min="50" max="400" step="5" value="160">
+        <div class="tip">Частота генератора внутри пачки импульсов.</div>
+      </div>
+      <div class="ctrl">
+        <label for="f0"><span>Акустическая частота (f<sub>0</sub>)</span><span class="val mono"><span id="f0_val">16.0</span> кГц</span></label>
+        <input type="range" id="f0" min="10" max="40" step="0.5" value="16">
+      </div>
+      <div class="ctrl">
+        <label for="D_env"><span>Заполнение пачки (Duty Cycle)</span><span class="val mono"><span id="D_env_val">40</span> %</span></label>
+        <input type="range" id="D_env" min="10" max="90" step="5" value="40">
+      </div>
+      <div class="ctrl">
+        <label for="N"><span>Минимум импульсов в пачке (N)</span><span class="val mono" id="N_val">3</span></label>
+        <input type="range" id="N" min="2" max="15" step="1" value="3">
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Индуктивность и силовой блок</h2>
+      <div class="ctrl">
+        <label for="L"><span>Индуктивность тора (L)</span><span class="val mono"><span id="L_val">50</span> мкГн</span></label>
+        <input type="range" id="L" min="10" max="200" step="5" value="50">
+      </div>
+      <div class="ctrl">
+        <label for="Vcc"><span>Напряжение питания БП (V<sub>cc</sub>)</span><span class="val mono"><span id="Vcc_val">60</span> В</span></label>
+        <input type="range" id="Vcc" min="20" max="120" step="5" value="60">
+      </div>
+      <div class="ctrl">
+        <label for="Isat"><span>Ток насыщения альсифера (I<sub>sat</sub>)</span><span class="val mono"><span id="Isat_val">2.0</span> А</span></label>
+        <input type="range" id="Isat" min="0.5" max="5.0" step="0.1" value="2.0">
+        <div class="tip">Верхняя граница: f<sub>max</sub> = V<sub>cc</sub> / (2 · L · I<sub>sat</sub>).</div>
+      </div>
+    </section>
+  </div>
+
+  <div id="result_block" class="result-panel">
+    <div id="status" class="status-text">Расчёт…</div>
+    <div id="details" class="details"></div>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-k">Полных импульсов в пачке</div><div class="kpi-v mono" id="kpiPulses">—</div></div>
+      <div class="kpi"><div class="kpi-k">Коридор f<sub>min</sub> … f<sub>max</sub></div><div class="kpi-v mono" id="kpiRange">—</div></div>
+      <div class="kpi"><div class="kpi-k">Длительность пачки</div><div class="kpi-v mono" id="kpiBurst">—</div></div>
+      <div class="kpi"><div class="kpi-k">Период ВЧ-импульса</div><div class="kpi-v mono" id="kpiPeriod">—</div></div>
+    </div>
+  </div>
+
+  <section class="panel">
+    <span class="wave-label">Осциллограмма (синхронизация каждого пакета по фронту первого целого импульса):</span>
+    <canvas id="waveCanvas"></canvas>
+  </section>
+</div>
+
+<script>
+const KEY = 'lab_parametric_v1';
+const inputs = ['f_fill', 'f0', 'D_env', 'N', 'L', 'Vcc', 'Isat'];
+const DEFAULTS = { f_fill: 160, f0: 16, D_env: 40, N: 3, L: 50, Vcc: 60, Isat: 2.0 };
+
+function goHome() {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'COIL_SWITCH_MODULE', moduleId: 'home' }, window.location.origin);
+  } else {
+    window.location.href = '/';
+  }
+}
+
+function toggleTheme() {
+  const html = document.documentElement;
+  const light = html.getAttribute('data-theme') === 'light';
+  html.setAttribute('data-theme', light ? 'dark' : 'light');
+  document.getElementById('themeBtn').textContent = light ? 'День' : 'Ночь';
+  save();
+  calculate();
+}
+
+function resetDefaults() {
+  inputs.forEach(id => {
+    document.getElementById(id).value = String(DEFAULTS[id]);
+  });
+  calculate();
+}
+
+function calculate() {
+  const f_fill = parseFloat(document.getElementById('f_fill').value);
+  const f0 = parseFloat(document.getElementById('f0').value);
+  const d_env_pct = parseFloat(document.getElementById('D_env').value);
+  const D_env = d_env_pct / 100;
+  const N = parseInt(document.getElementById('N').value, 10);
+  const L_uH = parseFloat(document.getElementById('L').value);
+  const L = L_uH * 1e-6;
+  const Vcc = parseFloat(document.getElementById('Vcc').value);
+  const Isat = parseFloat(document.getElementById('Isat').value);
+
+  const allValid =
+    Number.isFinite(f_fill) && f_fill > 0 &&
+    Number.isFinite(f0) && f0 > 0 &&
+    Number.isFinite(D_env) && D_env > 0 && D_env <= 1 &&
+    Number.isFinite(N) && N >= 1 &&
+    Number.isFinite(L_uH) && L_uH > 0 &&
+    Number.isFinite(Vcc) && Vcc > 0 &&
+    Number.isFinite(Isat) && Isat > 0;
+
+  document.getElementById('f_fill_val').textContent = Number.isFinite(f_fill) ? f_fill.toFixed(0) : '—';
+  document.getElementById('f0_val').textContent = Number.isFinite(f0) ? f0.toFixed(1) : '—';
+  document.getElementById('D_env_val').textContent = Number.isFinite(d_env_pct) ? d_env_pct.toFixed(0) : '—';
+  document.getElementById('N_val').textContent = Number.isFinite(N) ? String(N) : '—';
+  document.getElementById('L_val').textContent = Number.isFinite(L_uH) ? L_uH.toFixed(0) : '—';
+  document.getElementById('Vcc_val').textContent = Number.isFinite(Vcc) ? Vcc.toFixed(0) : '—';
+  document.getElementById('Isat_val').textContent = Number.isFinite(Isat) ? Isat.toFixed(1) : '—';
+
+  const resBlock = document.getElementById('result_block');
+  const status = document.getElementById('status');
+  const details = document.getElementById('details');
+
+  if (!allValid) {
+    document.getElementById('kpiPulses').textContent = '—';
+    document.getElementById('kpiRange').textContent = '—';
+    document.getElementById('kpiBurst').textContent = '—';
+    document.getElementById('kpiPeriod').textContent = '—';
+    resBlock.className = 'result-panel error';
+    status.className = 'status-text error';
+    status.textContent = 'Некорректные входные параметры';
+    details.textContent = 'Все параметры должны быть конечными положительными числами (заполнение пачки от 1% до 100%). Нажмите «Сброс», чтобы вернуть исходные значения.';
+    drawWave(0, 0, 0);
+    save();
+    return;
+  }
+
+  const fMin = (N * f0) / D_env;
+  const fMax = (Vcc / (2 * L * Isat)) / 1000;
+  const realPulses = Math.floor(f_fill * (D_env / f0));
+  const burstUs = (D_env / f0) * 1000;
+  const periodUs = 1000 / f_fill;
+
+  document.getElementById('kpiPulses').textContent = `${realPulses} шт`;
+  document.getElementById('kpiRange').textContent = `${fMin.toFixed(0)} … ${fMax.toFixed(0)} кГц`;
+  document.getElementById('kpiBurst').textContent = `${burstUs.toFixed(1)} мкс`;
+  document.getElementById('kpiPeriod').textContent = `${periodUs.toFixed(2)} мкс`;
+
+  if (fMin > fMax) {
+    resBlock.className = 'result-panel error';
+    status.className = 'status-text error';
+    status.textContent = 'Физический тупик: коридор закрыт';
+    details.innerHTML = `При текущих параметрах катушки и БП невозможно получить даже минимальные <b>${N}</b> импульсов в пачке (f<sub>min</sub> = ${fMin.toFixed(0)} кГц &gt; f<sub>max</sub> = ${fMax.toFixed(0)} кГц). Поднимите напряжение питания или уменьшите индуктивность L.`;
+    drawWave(f0, D_env, 0);
+  } else if (f_fill < fMin) {
+    resBlock.className = 'result-panel warn';
+    status.className = 'status-text warn';
+    status.textContent = 'Частота слишком низкая';
+    details.innerHTML = `Выбрано <span class="hi">${f_fill.toFixed(0)} кГц</span>. В пачку помещается только <b>${realPulses}</b> полных импульсов (нужно минимум ${N}). Увеличьте f<sub>fill</sub> до <b>${fMin.toFixed(0)} кГц</b> или расширьте заполнение пачки.`;
+    drawWave(f0, D_env, f_fill);
+  } else if (f_fill > fMax) {
+    resBlock.className = 'result-panel error';
+    status.className = 'status-text error';
+    status.textContent = 'Частота слишком высокая — ток не успевает нарастать';
+    details.innerHTML = `Выбрано <span class="hi">${f_fill.toFixed(0)} кГц</span>. Ток в катушке не успеет достичь ${Isat.toFixed(1)} А при питании ${Vcc.toFixed(0)} В. Снизьте частоту ниже <b>${fMax.toFixed(0)} кГц</b> или поднимите напряжение БП.`;
+    drawWave(f0, D_env, f_fill);
+  } else {
+    resBlock.className = 'result-panel success';
+    status.className = 'status-text success';
+    status.textContent = 'Сигнал в безопасном рабочем коридоре';
+    details.innerHTML = `Частота <span class="hi">${f_fill.toFixed(0)} кГц</span> подходит: в пачке помещается <b>${realPulses}</b> полных ВЧ-импульсов без обрубков. Допустимый диапазон: от <b>${fMin.toFixed(0)} кГц</b> до <b>${fMax.toFixed(0)} кГц</b>.`;
+    drawWave(f0, D_env, f_fill);
+  }
+
+  save();
+}
+
+function drawWave(f0, dEnv, fFill) {
+  const canvas = document.getElementById('waveCanvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = Math.max(240, canvas.clientWidth || 640);
+  const h = Math.max(140, canvas.clientHeight || 210);
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle horizontal & vertical reference grid
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, h / 2);
+  ctx.lineTo(w, h / 2);
+  const periodPx = Math.max(160, Math.min(280, Math.round(w / 3.5)));
+  for (let gx = 0; gx < w; gx += periodPx) {
+    ctx.moveTo(gx + 0.5, 0);
+    ctx.lineTo(gx + 0.5, h);
+  }
+  ctx.stroke();
+
+  if (fFill <= 0 || f0 <= 0) return;
+
+  const midY = h / 2;
+  const amp = h * 0.34;
+  const ratio = fFill / f0;
+  const hfPeriodPx = periodPx / ratio;
+  const realPulses = Math.floor(fFill * (dEnv / f0));
+  const activeWidthPx = realPulses * hfPeriodPx;
+
+  // Envelope shading
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+  for (let gx = 0; gx < w; gx += periodPx) {
+    ctx.fillRect(gx, midY - amp - 6, Math.min(activeWidthPx, w - gx), (amp + 6) * 2);
+  }
+
+  // Synchronized pulse train (phase resets at every packet start)
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1.75;
+  ctx.beginPath();
+  for (let x = 0; x < w; x++) {
+    const currentPos = x % periodPx;
+    let y = midY;
+    if (currentPos < activeWidthPx) {
+      const hfActive = Math.sin((currentPos / hfPeriodPx) * 2 * Math.PI) >= 0;
+      y = midY - (hfActive ? amp : -amp);
+    }
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '11px ui-monospace, monospace';
+  ctx.fillText(`f₀ = ${f0.toFixed(1)} кГц · f_fill = ${fFill.toFixed(0)} кГц · ${realPulses} целых имп. в пачке`, 10, 18);
+}
+
+function save() {
+  try {
+    const data = { theme: document.documentElement.getAttribute('data-theme') || 'dark' };
+    inputs.forEach(id => { data[id] = document.getElementById(id).value; });
+    localStorage.setItem(KEY, JSON.stringify(data));
+  } catch (_) {}
+}
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return;
+    if (p.theme === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+      document.getElementById('themeBtn').textContent = 'Ночь';
+    }
+    inputs.forEach(id => {
+      if (p[id] != null) document.getElementById(id).value = String(p[id]);
+    });
+  } catch (_) {}
+}
+
+inputs.forEach(id => {
+  document.getElementById(id).addEventListener('input', calculate);
+});
+window.addEventListener('resize', calculate);
+load();
+calculate();
+</script>
+</body>
+</html>

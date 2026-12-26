@@ -1,0 +1,12 @@
+{
+  "appId": "com.teslalab.calculators",
+  "appName": "Калькулятор Теслы",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0b1120"
+  }
+}

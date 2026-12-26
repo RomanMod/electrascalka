@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Провод, ПЭТВ-2 и скин-эффект — Калькулятор</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --surface: #0d1526;
+    --surface-2: #111c33;
+    --border: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #f59e0b;
+    --warn: #fbbf24;
+    --input-bg: #09101f;
+  }
+  [data-theme="light"] {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-2: #d97706;
+    --warn: #b45309;
+    --input-bg: #f8fafc;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif; line-height: 1.45; }
+  .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 18px 20px 36px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 20px; }
+  header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+  .header-sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+  .actions { display: flex; gap: 8px; }
+  button, select, input { font-family: inherit; }
+  .btn { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.84rem; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .grid { display: grid; grid-template-columns: minmax(300px, 410px) 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 18px; }
+  .panel h2 { margin: 0 0 12px; font-size: 0.96rem; font-weight: 600; }
+  .field { margin-bottom: 12px; }
+  .field label { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  input[type="number"], select { width: 100%; padding: 9px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--input-bg); color: var(--text); font-size: 0.92rem; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  .hero-res { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .hero-label { font-size: 0.76rem; color: var(--muted); margin-bottom: 4px; }
+  .hero-val { font-size: 1.9rem; font-weight: 700; color: var(--accent); }
+  .hero-unit { font-size: 0.95rem; color: var(--muted); margin-left: 6px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+  @media (max-width: 560px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 11px 12px; }
+  .kpi-k { font-size: 0.74rem; color: var(--muted); }
+  .kpi-v { font-size: 1.05rem; font-weight: 600; margin-top: 2px; }
+  .svg-box { display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; padding: 14px; margin-top: 12px; }
+  .note { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
+  .warn { font-size: 0.82rem; color: var(--warn); margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Провод, ПЭТВ-2 и скин-эффект</h1>
+      <div class="header-sub">Пересчёт медь ↔ лак, глубина скин-слоя δ, сопротивления R_DC / R_AC, вес и потери</div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="themeBtn" onclick="toggleTheme()">День</button>
+      <button type="button" class="btn" onclick="goHome()">← На главную</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Параметры провода</h2>
+      <div class="field">
+        <label for="material">Материал проводника</label>
+        <select id="material" onchange="calc()">
+          <option value="cu" selected>Медь (Cu, ρ = 0.0172 Ом·мм²/м)</option>
+          <option value="ag">Серебро (Ag, ρ = 0.0159 Ом·мм²/м)</option>
+          <option value="al">Алюминий (Al, ρ = 0.0282 Ом·мм²/м)</option>
+          <option value="ni">Нихром (ρ = 1.10 Ом·мм²/м)</option>
+        </select>
+      </div>
+      <div class="two">
+        <div class="field">
+          <label for="measure">Что измеряем</label>
+          <select id="measure" onchange="calc()">
+            <option value="enamel" selected>Внешний (с лаком)</option>
+            <option value="copper">Жила (по меди)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="diam">Диаметр (мм)</label>
+          <input type="number" id="diam" value="0.25" min="0.03" max="20" step="0.01" oninput="calc()">
+        </div>
+      </div>
+      <div class="two">
+        <div class="field">
+          <label for="strands">Число жил</label>
+          <input type="number" id="strands" value="1" min="1" max="500" step="1" oninput="calc()">
+        </div>
+        <div class="field">
+          <label for="lengthM">Длина (м)</label>
+          <input type="number" id="lengthM" value="100" min="0.05" step="0.5" oninput="calc()">
+        </div>
+      </div>
+      <div class="two">
+        <div class="field">
+          <label for="freqKHz">Частота (кГц)</label>
+          <input type="number" id="freqKHz" value="400" min="0.01" step="1" oninput="calc()">
+        </div>
+        <div class="field">
+          <label for="currentA">Ток RMS (А)</label>
+          <input type="number" id="currentA" value="1.0" min="0" step="0.1" oninput="calc()">
+        </div>
+      </div>
+      <div class="note">
+        Замер по лаку соответствует микрометру/штангенциркулю — толщина эмали ПЭТВ-2 вычитается автоматически.
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="hero-res">
+        <div class="hero-label">Глубина скин-слоя δ на выбранной частоте</div>
+        <div class="mono"><span class="hero-val" id="outSkin">—</span><span class="hero-unit">мкм</span></div>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-k">Медь / с лаком ПЭТВ-2</div><div class="kpi-v mono" id="outPair">—</div></div>
+        <div class="kpi"><div class="kpi-k">Общее сечение S</div><div class="kpi-v mono" id="outArea">—</div></div>
+        <div class="kpi"><div class="kpi-k">Витков на 1 см</div><div class="kpi-v mono" id="outTpc">—</div></div>
+        <div class="kpi"><div class="kpi-k">R_DC (постоянный ток)</div><div class="kpi-v mono" id="outRdc">—</div></div>
+        <div class="kpi"><div class="kpi-k">R_AC (на частоте f)</div><div class="kpi-v mono" id="outRac">—</div></div>
+        <div class="kpi"><div class="kpi-k">Отношение R_AC / R_DC</div><div class="kpi-v mono" id="outRatio">—</div></div>
+        <div class="kpi"><div class="kpi-k">Масса металла</div><div class="kpi-v mono" id="outWeight">—</div></div>
+        <div class="kpi"><div class="kpi-k">Потери P = I²·R_AC</div><div class="kpi-v mono" id="outLoss">—</div></div>
+        <div class="kpi"><div class="kpi-k">Оптим. жила литцендрата</div><div class="kpi-v mono" id="outLitz">—</div></div>
+      </div>
+      <div id="warnBox" class="warn"></div>
+
+      <div class="svg-box">
+        <svg viewBox="0 0 280 170" width="280" height="170" id="skinSvg" aria-label="Схема скин-слоя в сечении провода"></svg>
+        <div class="note" id="svgCap">Поперечное сечение одной жилы (оранжевая зона — рабочий токовый слой δ)</div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const KEY = 'lab_wire_skin_v1';
+const MU_0 = 4 * Math.PI * 1e-7;
+const MATS = {
+  cu: { rho: 1.724e-8, density: 8.96, name: 'Медь' },
+  ag: { rho: 1.59e-8,  density: 10.49, name: 'Серебро' },
+  al: { rho: 2.82e-8,  density: 2.70, name: 'Алюминий' },
+  ni: { rho: 1.10e-6,  density: 8.40, name: 'Нихром' }
+};
+
+function goHome() {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'COIL_SWITCH_MODULE', moduleId: 'home' }, window.location.origin);
+  } else {
+    window.location.href = '/';
+  }
+}
+function toggleTheme() {
+  const h = document.documentElement;
+  const light = h.getAttribute('data-theme') === 'light';
+  h.setAttribute('data-theme', light ? 'dark' : 'light');
+  document.getElementById('themeBtn').textContent = light ? 'День' : 'Ночь';
+  save();
+}
+function enamelDeltaFromCopper(d) {
+  if (d <= 0.13) return 0.02;
+  if (d <= 0.21) return 0.025;
+  if (d <= 0.30) return 0.03;
+  if (d <= 0.45) return 0.035;
+  if (d <= 0.70) return 0.045;
+  if (d <= 1.20) return 0.06;
+  return +(d * 0.05).toFixed(3);
+}
+function copperFromEnamel(ins) {
+  let delta;
+  if (ins <= 0.15) delta = 0.02;
+  else if (ins <= 0.235) delta = 0.025;
+  else if (ins <= 0.33) delta = 0.03;
+  else if (ins <= 0.485) delta = 0.035;
+  else if (ins <= 0.745) delta = 0.045;
+  else if (ins <= 1.26) delta = 0.06;
+  else delta = ins - ins / 1.05;
+  return Math.max(0.02, +(ins - delta).toFixed(3));
+}
+function calc() {
+  const mat = MATS[document.getElementById('material').value] || MATS.cu;
+  const measure = document.getElementById('measure').value;
+  const rawD = parseFloat(document.getElementById('diam').value);
+  const strands = Math.max(1, Math.round(parseFloat(document.getElementById('strands').value) || 1));
+  const len = parseFloat(document.getElementById('lengthM').value);
+  const fKHz = parseFloat(document.getElementById('freqKHz').value);
+  const curA = Math.max(0, parseFloat(document.getElementById('currentA').value) || 0);
+  if (!(rawD > 0 && len > 0 && fKHz > 0)) return;
+
+  const dCu = measure === 'enamel' ? copperFromEnamel(rawD) : rawD;
+  const dIns = measure === 'enamel' ? rawD : +(rawD + enamelDeltaFromCopper(rawD)).toFixed(3);
+  const fHz = fKHz * 1000;
+  const skinM = Math.sqrt(mat.rho / (Math.PI * fHz * MU_0));
+  const skinUm = skinM * 1e6;
+
+  const rM = (dCu / 1000) / 2;
+  const sOneM2 = Math.PI * rM * rM;
+  const sTotalMm2 = strands * Math.PI * Math.pow(dCu / 2, 2);
+  const rDc = (mat.rho * len) / (strands * sOneM2);
+  let sEffOne = sOneM2;
+  if (rM > skinM) {
+    sEffOne = Math.PI * (rM * rM - Math.pow(rM - skinM, 2));
+  }
+  const rAc = Math.max(rDc, (mat.rho * len) / (strands * sEffOne));
+  const ratio = rAc / Math.max(rDc, 1e-9);
+  const weightG = sTotalMm2 * len * mat.density;
+  const lossW = curA * curA * rAc;
+  const tpc = 10 / Math.max(dIns * (strands === 1 ? 1 : Math.sqrt(strands) * 1.15), 0.01);
+
+  document.getElementById('outSkin').textContent = skinUm >= 100 ? skinUm.toFixed(0) : skinUm.toFixed(1);
+  document.getElementById('outPair').textContent = `${dCu.toFixed(3)} / ${dIns.toFixed(3)} мм`;
+  document.getElementById('outArea').textContent = `${sTotalMm2.toFixed(sTotalMm2 < 1 ? 4 : 2)} мм²`;
+  document.getElementById('outTpc').textContent = tpc.toFixed(1) + ' вит/см';
+  document.getElementById('outRdc').textContent = rDc.toFixed(rDc < 1 ? 3 : 2) + ' Ом';
+  document.getElementById('outRac').textContent = rAc.toFixed(rAc < 1 ? 3 : 2) + ' Ом';
+  document.getElementById('outRatio').textContent = '×' + ratio.toFixed(2);
+  document.getElementById('outWeight').textContent = weightG >= 1000 ? (weightG / 1000).toFixed(2) + ' кг' : weightG.toFixed(1) + ' г';
+  document.getElementById('outLoss').textContent = lossW >= 1 ? lossW.toFixed(2) + ' Вт' : (lossW * 1000).toFixed(1) + ' мВт';
+  document.getElementById('outLitz').textContent = `≤ ${(skinUm * 1.8 / 1000).toFixed(3)} мм`;
+
+  const warns = [];
+  if (rM > skinM * 1.5) {
+    warns.push(`Ток вытесняется к поверхности: работает только ${(100 * sEffOne / sOneM2).toFixed(0)}% сечения жилы. Для снижения потерь лучше перейти на литцендрат или трубку.`);
+  }
+  if (lossW > 20) warns.push('Значительный нагрев проводника (> 20 Вт) — проверьте охлаждение или увеличьте сечение.');
+  document.getElementById('warnBox').textContent = warns.join(' ');
+
+  // Cross-section SVG
+  const R = 62;
+  const frac = Math.min(1, skinM / Math.max(rM, 1e-9));
+  const innerR = Math.max(0, R * (1 - frac));
+  const svg = document.getElementById('skinSvg');
+  svg.innerHTML =
+    `<circle cx="140" cy="84" r="${R + 5}" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 3"/>` +
+    `<circle cx="140" cy="84" r="${R}" fill="#f59e0b" fill-opacity="0.72" stroke="#f59e0b" stroke-width="1.5"/>` +
+    (innerR > 1 ? `<circle cx="140" cy="84" r="${innerR.toFixed(1)}" fill="#0d1526" stroke="#38bdf8" stroke-width="1" stroke-dasharray="3 2"/>` : '') +
+    `<text x="140" y="162" text-anchor="middle" fill="#94a3b8" font-size="11" font-family="ui-monospace, monospace">Ø жилы ${dCu.toFixed(3)} мм · δ = ${skinUm.toFixed(1)} мкм</text>`;
+  save();
+}
+
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({
+      theme: document.documentElement.getAttribute('data-theme') || 'dark',
+      material: document.getElementById('material').value,
+      measure: document.getElementById('measure').value,
+      diam: document.getElementById('diam').value,
+      strands: document.getElementById('strands').value,
+      lengthM: document.getElementById('lengthM').value,
+      freqKHz: document.getElementById('freqKHz').value,
+      currentA: document.getElementById('currentA').value
+    }));
+  } catch (_) {}
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return;
+    if (p.theme === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+      document.getElementById('themeBtn').textContent = 'Ночь';
+    }
+    ['material','measure','diam','strands','lengthM','freqKHz','currentA'].forEach(k => {
+      if (p[k] != null) document.getElementById(k).value = String(p[k]);
+    });
+  } catch (_) {}
+}
+load();
+calc();
+</script>
+</body>
+</html>
