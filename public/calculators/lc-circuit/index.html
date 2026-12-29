@@ -109,6 +109,7 @@
       <div class="header-sub">Расчёт Томсона f = 1 / (2π√LC), волновое сопротивление, добротность Q и сдвиг частоты</div>
     </div>
     <div class="actions">
+      <button type="button" class="btn" id="wikiBtn" onclick="openWiki()" title="Открыть Вики-базу знаний LC-контура (Согласование, КСВ, NanoVNA)">Вики</button>
       <button type="button" class="btn" id="themeBtn" onclick="toggleTheme()">День</button>
       <button type="button" class="btn" onclick="goHome()">← На главную</button>
     </div>
@@ -240,6 +241,14 @@ function goHome() {
     window.parent.postMessage({ type: 'COIL_SWITCH_MODULE', moduleId: 'home' }, window.location.origin);
   } else {
     window.location.href = '/';
+  }
+}
+
+function openWiki() {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'COIL_OPEN_WIKI', calculatorId: 'lc-circuit' }, window.location.origin);
+  } else {
+    window.location.href = '/?wiki=lc-circuit';
   }
 }
 
@@ -419,5 +428,6 @@ function load() {
 load();
 setMode(solveMode);
 </script>
+<script src="/calculators/shared/lab-ai-assistant.js" data-calc="lc-circuit" defer></script>
 </body>
 </html>

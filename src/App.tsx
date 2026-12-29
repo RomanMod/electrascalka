@@ -4,7 +4,9 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, GripVertical, LayoutGrid, List, RotateCcw } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, GripVertical, LayoutGrid, List, RotateCcw } from 'lucide-react';
+import { GlobalWikiModal } from './wiki/GlobalWikiModal';
+import type { WikiCalculatorId } from './wiki/wikiData';
 import teslaCoilImg from './assets/images/tesla_coil_card_1798071688319.jpg';
 import flatCoilImg from './assets/images/flat_coil_card_1798071688708.jpg';
 import lcCircuitImg from './assets/images/lc_circuit_card_1798205260180.jpg';
@@ -17,7 +19,7 @@ import spatialResonatorImg from './assets/images/spatial_resonator_card_17982069
 import f1F2SyncImg from './assets/images/f1_f2_sync_card_1798208708704.jpg';
 import f1f2FourierImg from './assets/images/f1f2_fourier_card_1798209840009.jpg';
 
-const ALLOWED_API_PATHS = new Set(['/api/ai/status', '/api/ai/chat', '/api/ai/chat-stream', '/api/ai/transcribe']);
+const ALLOWED_API_PATHS = new Set(['/api/ai/status', '/api/ai/chat', '/api/ai/chat-stream', '/api/ai/transcribe', '/api/wiki/search']);
 const ACTIVE_MODULE_STORAGE_KEY = 'tesla_active_module_v1';
 const CATALOG_PREFS_STORAGE_KEY = 'tesla_catalog_prefs_v1';
 
@@ -341,13 +343,16 @@ const SORT_OPTIONS: { id: SortMode; label: string; title: string }[] = [
 ];
 
 interface BridgeRequestMessage {
-  type: 'TESLA_AI_BRIDGE_PING' | 'TESLA_AI_FETCH' | 'TESLA_AI_STREAM' | 'TESLA_AI_ABORT' | 'COIL_SWITCH_MODULE';
+  type: 'TESLA_AI_BRIDGE_PING' | 'TESLA_AI_FETCH' | 'TESLA_AI_STREAM' | 'TESLA_AI_ABORT' | 'COIL_SWITCH_MODULE' | 'COIL_OPEN_WIKI';
   id?: string;
   url?: string;
   method?: string;
   body?: string;
   timeoutMs?: number;
   moduleId?: string;
+  calculatorId?: string;
+  query?: string;
+  articleId?: string;
 }
 
 async function raceTimeout<T>(promise: Promise<T>, ms: number, onTimeout?: () => void): Promise<T> {
@@ -550,7 +555,18 @@ export default function App() {
   const [prefs, setPrefs] = useState<CatalogPrefs>(() => loadCatalogPrefs());
   const [draggedId, setDraggedId] = useState<CalculatorModuleId | null>(null);
   const [dragOverId, setDragOverId] = useState<CalculatorModuleId | null>(null);
+  const [wikiOpen, setWikiOpen] = useState(false);
+  const [wikiFilter, setWikiFilter] = useState<WikiCalculatorId | 'all'>('all');
+  const [wikiQuery, setWikiQuery] = useState('');
+  const [wikiArticleId, setWikiArticleId] = useState<string | null>(null);
   const iframeRefs = useRef<Partial<Record<CalculatorModuleId, HTMLIFrameElement | null>>>({});
+
+  const openWiki = (filter: WikiCalculatorId | 'all' = 'all', query = '', articleId: string | null = null) => {
+    setWikiFilter(filter);
+    setWikiQuery(query);
+    setWikiArticleId(articleId);
+    setWikiOpen(true);
+  };
 
   const updatePrefs = (updater: (prev: CatalogPrefs) => CatalogPrefs) => {
     setPrefs((prev) => {
@@ -573,7 +589,18 @@ export default function App() {
     if (initialQueryMod) {
       recordLaunch(initialQueryMod);
     }
-    // Run only once on initial mount if opened directly via ?calc=...
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const wParam = params.get('wiki');
+      if (wParam) {
+        const wq = params.get('wq') || '';
+        const isValidCalc = CALCULATOR_MODULES.some((mod) => mod.id === wParam);
+        openWiki(isValidCalc ? (wParam as WikiCalculatorId) : 'all', wq);
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+    // Run only once on initial mount if opened directly via ?calc=... or ?wiki=...
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -689,6 +716,19 @@ export default function App() {
         if (nextMod) {
           openModule(nextMod.id);
         }
+        return;
+      }
+
+      if (msg.type === 'COIL_OPEN_WIKI') {
+        const nextFilter =
+          typeof msg.calculatorId === 'string' && CALCULATOR_MODULES.some((mod) => mod.id === msg.calculatorId)
+            ? (msg.calculatorId as WikiCalculatorId)
+            : 'all';
+        openWiki(
+          nextFilter,
+          typeof msg.query === 'string' ? msg.query : '',
+          typeof msg.articleId === 'string' ? msg.articleId : null
+        );
         return;
       }
 
@@ -818,6 +858,16 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openWiki('all')}
+                title="Общая Вики-база знаний: поиск по всем калькуляторам и (по желанию) в интернете"
+                className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-sky-500/50 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-300 transition-colors duration-150 hover:border-sky-400 hover:bg-sky-500/25"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>Вики</span>
+              </button>
+
               {/* Sort selector */}
               <div
                 className="flex items-center rounded-md border border-slate-800 bg-[#0d1526] p-0.5"
@@ -1208,11 +1258,19 @@ export default function App() {
             }}
             src={mod.src}
             title={mod.title}
-            allow={mod.allow}
+            allow={mod.allow || 'microphone'}
             className={isActive ? 'block h-full w-full border-0' : 'hidden'}
           />
         );
       })}
+      <GlobalWikiModal
+        open={wikiOpen}
+        onClose={() => setWikiOpen(false)}
+        initialCalculatorFilter={wikiFilter}
+        initialQuery={wikiQuery}
+        initialArticleId={wikiArticleId}
+        onOpenCalculator={(calcId) => openModule(calcId)}
+      />
     </main>
   );
 }

@@ -70,7 +70,32 @@ interface AiChatBody {
 
 type WireMeasureMode = 'enamel' | 'copper';
 type CalcSourceMode = 'calculator' | 'ai';
-type CalculatorType = 'tesla' | 'flat';
+type CalculatorType =
+  | 'tesla'
+  | 'flat'
+  | 'lc-circuit'
+  | 'wire-skin'
+  | 'mmc-bank'
+  | 'inductors'
+  | 'parametric'
+  | 'awg-synth'
+  | 'spatial-resonator'
+  | 'f1-f2-sync'
+  | 'f1f2-fourier';
+
+const VALID_CALCULATOR_TYPES = new Set<CalculatorType>([
+  'tesla',
+  'flat',
+  'lc-circuit',
+  'wire-skin',
+  'mmc-bank',
+  'inductors',
+  'parametric',
+  'awg-synth',
+  'spatial-resonator',
+  'f1-f2-sync',
+  'f1f2-fourier',
+]);
 
 function normalizeWireMeasureMode(raw: unknown): WireMeasureMode {
   return raw === 'copper' ? 'copper' : 'enamel';
@@ -81,7 +106,9 @@ function normalizeCalcSourceMode(raw: unknown): CalcSourceMode {
 }
 
 function normalizeCalculatorType(raw: unknown): CalculatorType {
-  return raw === 'flat' ? 'flat' : 'tesla';
+  return typeof raw === 'string' && VALID_CALCULATOR_TYPES.has(raw as CalculatorType)
+    ? (raw as CalculatorType)
+    : 'tesla';
 }
 
 const CALCULATE_TESLA_COIL_DECL: FunctionDeclaration = {
@@ -278,18 +305,26 @@ function buildSystemInstruction(
 
 function buildFlatCoilSystemInstruction(
   contextText: string,
-  wireMeasureMode: WireMeasureMode
+  wireMeasureMode: WireMeasureMode,
+  calcSource: CalcSourceMode
 ): string {
   const wireRule =
     wireMeasureMode === 'enamel'
       ? 'ДИАМЕТР ПРОВОДА (по умолчанию «ПО ЛАКУ»): если пользователь называет диаметр провода без уточнения, считай его внешним диаметром С ЛАКОМ (`d_outer_mm`), а жилу без лака (`d_mm`) оценивай по ГОСТ ПЭТВ-2 (минус ~0.02–0.06 мм или /1.05 для толстого). Всегда указывай оба значения.'
       : 'ДИАМЕТР ПРОВОДА (по умолчанию «ПО МЕДИ»): если пользователь называет диаметр провода без уточнения, считай его диаметром голой жилы (`d_mm`), а внешний по лаку (`d_outer_mm`) оценивай по ГОСТ ПЭТВ-2 (плюс ~0.02–0.06 мм или ×1.05 для толстого). Всегда указывай оба значения.';
 
+  const engineRule =
+    calcSource === 'calculator'
+      ? 'РЕЖИМ ОТВЕТА: «ПО ФОРМУЛАМ КАЛЬКУЛЯТОРА». Опирайся строго на формулы этого калькулятора (Уилер для плоской спирали, D_out = D_in + 2·(N·d_лак + (N−1)·s), LC vs 1/4 λ и 1/2 λ с k_z, Кельвин/эффект близости) и на реальные числа из JSON-контекста пользователя. Не подменяй их сторонними оценками без явной пометки.'
+      : 'РЕЖИМ ОТВЕТА: «СВОИ ЗНАНИЯ ИИ». Отвечай и прикидывай расчёты самостоятельно по классическим физическим формулам и своей инженерной базе, кратко поясняя допущения, чтобы пользователь мог сравнить твой результат с цифрами калькулятора.';
+
   return [
     'Ты — встроенный инженерный ИИ-помощник «Калькулятора плоской катушки (Спираль)».',
     'Отвечай на русском языке, кратко, точно и с опорой на реальные числа из контекста плоской катушки пользователя.',
     'Фокус строго на ПЛОСКОЙ СПИРАЛЬНОЙ (Архимедовой / «блин») катушке: формула Уилера для плоской спирали, D_out = D_in + 2·(N·d_лак + (N−1)·s), длина провода, индуктивность L, сосредоточенный LC-резонанс против волнового 1/4 λ и 1/2 λ с учётом k_z, совмещение (%), добротность Q (функции Кельвина для скин-эффекта и эффект близости), R_DC/R_AC, оснастка (тор/шар/банка/крышка/диск) и высота её установки над плоскостью спирали (обычно 0.3–0.5×D_out для приёмной антенны и 0.5–1.1×D_out для CW/ВН).',
+    engineRule,
     wireRule,
+    'Если спрашивают, что это за калькулятор и что здесь можно посчитать — дай чёткий структурированный список возможностей этого модуля.',
     'Не применяй формулы цилиндрической вертикальной катушки (H:D) к плоской спирали!',
     'Если речь идёт о высоком напряжении, напоминай о безопасности и зазоре от пробоя на витки.',
     'Формат: до 250–380 слов, структурировано пунктами, БЕЗ LaTeX с `$...$`. Используй обычный текст или обратные кавычки (`f_LC`, `D_out`, `Q`).',
@@ -300,6 +335,77 @@ function buildFlatCoilSystemInstruction(
     'Допустимые ключи в `flat-params`: `d_mm`, `d_outer_mm`, `insMode` ("gost"|"auto"|"thin"|"thick"|"exact"), `dIn` (мм), `s` (межвитковый зазор мм, 0 = виток к витку), `turns`, `capacity_pF` (пФ), `kZ` (0.05–1.0), `testFreq_kHz` (кГц). Если ответ теоретический без конкретной конфигурации, НЕ добавляй этот блок.',
     '',
     'ТЕКУЩИЕ ДАННЫЕ ПЛОСКОЙ КАТУШКИ ПОЛЬЗОВАТЕЛЯ (JSON):',
+    contextText,
+  ].join('\n');
+}
+
+const GENERIC_MODULE_PROMPTS: Record<Exclude<CalculatorType, 'tesla' | 'flat'>, { name: string; focus: string }> = {
+  'lc-circuit': {
+    name: 'Калькулятор LC-контура и резонанса',
+    focus: 'формула Томсона f = 1/(2π√(LC)), реактивные сопротивления X_L/X_C, характеристическое сопротивление Z_0 = √(L/C), добротность Q = Z_0/R, полоса пропускания Δf = f/Q, период, длина волны и сдвиг частоты при добавлении ΔC или ΔL.',
+  },
+  'wire-skin': {
+    name: 'Калькулятор провода, ПЭТВ-2 и скин-эффекта',
+    focus: 'пересчёт диаметра медь ↔ лак по ГОСТ ПЭТВ-2, площадь сечения, скрутка/параллельные жилы и литцендрат, глубина скин-слоя δ = 66/√f_Гц для меди, сопротивление R_DC и R_AC, коэффициент потерь R_AC/R_DC, масса провода, плотность тока и тепловые потери I²R.',
+  },
+  'mmc-bank': {
+    name: 'Калькулятор MMC-банка конденсаторов',
+    focus: 'матрица высоковольтных конденсаторов N_ser × N_par, итоговая ёмкость C = C1·N_par/N_ser, предельное напряжение, запас по напряжению (рекомендуется ≥ 1.5–2× для импульсных цепей), запасённая энергия E = ½CV², резисторы разряда (bleed), постоянная времени τ = RC и мощность рассеяния P = U²/R. Всегда предупреждай о смертельно опасном заряде на конденсаторах!',
+  },
+  inductors: {
+    name: 'Калькулятор обычных катушек и ферритовых колец',
+    focus: 'однослойные катушки (формула Уилера), многослойные катушки (многослойная формула Уилера), ферритовые/порошковые тороидальные кольца по AL или геометрии (OD, ID, H, μr), число витков N, длина провода и R_DC.',
+  },
+  parametric: {
+    name: 'Параметрический резонанс (симулятор ВЧ-пачки)',
+    focus: 'ВЧ-заполнение пачки импульсов без обрыва синусоиды, коридор допустимых частот f_min…f_max по напряжению питания Vcc, индуктивности L и току насыщения альсифера Isat, огибающая f0 и скважность D_env, число целых импульсов в пачке.',
+  },
+  'awg-synth': {
+    name: 'Синтезатор кадра AWG (комбинированный импульс)',
+    focus: 'формирование двухимпульсного кадра произвольной формы (AWG) на субгармонике f1/2, длительности τ1 и τ2, сдвиг второго импульса, итоговая скважность, паузы между импульсами и спектр шести гармоник DFT.',
+  },
+  'spatial-resonator': {
+    name: 'Калькулятор пространственного акустического резонатора',
+    focus: 'стоячие волны в 3D-стержне или шаре: продольные, сдвиговые, изгибные моды и моды Лэмба для шара, скорость звука и плотность материала, добротность, коэффициент возбуждения K_exc и параметры катушки возбуждения.',
+  },
+  'f1-f2-sync': {
+    name: 'Синхронизатор F1 / F2 (анализ стыка и ZCS)',
+    focus: 'синхронизация низкой частоты огибающей F2 и ВЧ-заполнения F1 при заданной скважности D, попадание конца импульса в ноль волны (ZCS — Zero Current Switching), дробный/целый коэффициент N и минимизация коммутационных потерь.',
+  },
+  'f1f2-fourier': {
+    name: 'Синхронизатор 1:N и спектр Фурье (F1 / F2)',
+    focus: 'режимы 1:N, от скважности D и свободный анализ F1/F2 с автосведением, огибающая |sin|, виртуальный импульс и спектр 15 гармоник Фурье (sinc-огибающая).',
+  },
+};
+
+function buildModuleSystemInstruction(
+  calculatorType: CalculatorType,
+  contextText: string,
+  wireMeasureMode: WireMeasureMode,
+  calcSource: CalcSourceMode
+): string {
+  if (calculatorType === 'tesla') {
+    return buildSystemInstruction(contextText, wireMeasureMode, calcSource);
+  }
+  if (calculatorType === 'flat') {
+    return buildFlatCoilSystemInstruction(contextText, wireMeasureMode, calcSource);
+  }
+  const meta = GENERIC_MODULE_PROMPTS[calculatorType];
+  const engineRule =
+    calcSource === 'calculator'
+      ? 'РЕЖИМ ОТВЕТА: «ПО ФОРМУЛАМ КАЛЬКУЛЯТОРА». Строго опирайся на формулы этого модуля и живые числа из JSON-контекста пользователя. Поясняй расчёт прямо через формулы и значения калькулятора, не подменяя их догадками.'
+      : 'РЕЖИМ ОТВЕТА: «СВОИ ЗНАНИЯ ИИ». Отвечай и делай независимые инженерные расчёты по классическим физическим формулам и своим знаниям, явно указывая допущения, чтобы пользователь мог сравнить результат с калькулятором.';
+  return [
+    `Ты — встроенный инженерный ИИ-помощник модуля «${meta.name}».`,
+    'Отвечай на русском языке, кратко, точно и с опорой на реальные числа из контекста пользователя.',
+    `Область расчётов этого модуля: ${meta.focus}`,
+    engineRule,
+    'Если пользователь спрашивает, что это за калькулятор и что здесь можно посчитать — чётко и по пунктам перечисли назначение модуля и его расчёты.',
+    'Не смешивай этот модуль с вертикальной катушкой Теслы, если пользователь сам об этом не спрашивает.',
+    'Если есть риски безопасности (высокое напряжение, заряд конденсаторов, нагрев, насыщение сердечника), кратко предупреди.',
+    'Формат: до 250–380 слов, структурировано пунктами. Обозначения пиши обычным текстом или в обратных кавычках (`f`, `L`, `C`, `Q`, `Z_0`), БЕЗ LaTeX с `$...$`.',
+    '',
+    'ТЕКУЩИЕ ДАННЫЕ КАЛЬКУЛЯТОРА ПОЛЬЗОВАТЕЛЯ (JSON):',
     contextText,
   ].join('\n');
 }
@@ -655,6 +761,87 @@ async function startServer() {
     });
   });
 
+  app.post('/api/wiki/search', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body || {}) as { query?: unknown; context?: unknown };
+    const query = typeof body.query === 'string' ? body.query.trim().slice(0, 400) : '';
+    if (!query) {
+      res.status(400).json({ error: 'Введите поисковый запрос.', code: 'EMPTY_QUERY' });
+      return;
+    }
+
+    const ai = createGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        code: 'API_KEY_MISSING',
+        error: 'На сервере не задан GEMINI_API_KEY. Поиск работает по внутренней базе вики.',
+      });
+      return;
+    }
+
+    const contextHint =
+      typeof body.context === 'string' && body.context.trim()
+        ? `Контекст раздела лаборатории: ${body.context.trim().slice(0, 120)}.`
+        : '';
+
+    try {
+      const interaction = await withTimeout(
+        ai.interactions.create({
+          model: 'gemini-helium',
+          system_instruction:
+            'Ты справочная инженерная энциклопедия по радиоэлектронике, LC-контурам, катушкам Теслы, ВЧ-измерениям и акустическому резонансу. Отвечай на русском языке кратко, чётко и по существу (определение, формула если уместно, практический смысл). Опирайся на актуальные данные из веб-поиска. Не придумывай ссылки.',
+          input: `${contextHint ? contextHint + '\n' : ''}Запрос для вики-справки: ${query}`,
+          tools: [{ type: 'google_search' }],
+          store: false,
+        }),
+        30000
+      );
+
+      const answer = (interaction.output_text || '').trim();
+      const seenUrls = new Set<string>();
+      const sources: Array<{ url: string; title: string }> = [];
+
+      for (const step of interaction.steps ?? []) {
+        if (step.type === 'model_output') {
+          for (const block of step.content ?? []) {
+            if (block.type === 'text') {
+              for (const ann of block.annotations ?? []) {
+                if (ann.type === 'url_citation' && ann.url && !seenUrls.has(ann.url)) {
+                  seenUrls.add(ann.url);
+                  sources.push({
+                    url: ann.url,
+                    title: (ann.title || ann.url).slice(0, 120),
+                  });
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (!answer) {
+        res.status(502).json({
+          code: 'EMPTY_REPLY',
+          error: 'Поиск в интернете не вернул ответа. Попробуйте переформулировать запрос.',
+        });
+        return;
+      }
+
+      res.json({
+        answer,
+        sources: sources.slice(0, 8),
+        model: 'gemini-helium',
+      });
+    } catch (err) {
+      console.error('Wiki web search error:', err instanceof Error ? err.message : err);
+      const mapped = classifyGeminiError(err);
+      res.status(mapped.status).json({
+        code: mapped.code,
+        error: mapped.error,
+      });
+    }
+  });
+
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const body = (req.body || {}) as AiChatBody;
@@ -676,12 +863,15 @@ async function startServer() {
     const history = sanitizeHistory(body.history);
     const wireMeasureMode = normalizeWireMeasureMode(body.wireMeasureMode);
     const calculatorType = normalizeCalculatorType(body.calculatorType);
-    const calcSource: CalcSourceMode = calculatorType === 'flat' ? 'ai' : normalizeCalcSourceMode(body.calcSource);
+    const calcSource: CalcSourceMode = normalizeCalcSourceMode(body.calcSource);
+    const useTeslaTools = calculatorType === 'tesla' && calcSource === 'calculator';
     const serializedContext = serializeContext(body.coilContext);
-    const systemInstruction =
-      calculatorType === 'flat'
-        ? buildFlatCoilSystemInstruction(serializedContext, wireMeasureMode)
-        : buildSystemInstruction(serializedContext, wireMeasureMode, calcSource);
+    const systemInstruction = buildModuleSystemInstruction(
+      calculatorType,
+      serializedContext,
+      wireMeasureMode,
+      calcSource
+    );
     const contents = buildContents(history, validated.question);
 
     try {
@@ -689,7 +879,7 @@ async function startServer() {
         ai,
         contents,
         systemInstruction,
-        calcSource,
+        useTeslaTools ? 'calculator' : 'ai',
         wireMeasureMode
       );
       if (!reply) {
@@ -753,12 +943,15 @@ async function startServer() {
     const history = sanitizeHistory(body.history);
     const wireMeasureMode = normalizeWireMeasureMode(body.wireMeasureMode);
     const calculatorType = normalizeCalculatorType(body.calculatorType);
-    const calcSource: CalcSourceMode = calculatorType === 'flat' ? 'ai' : normalizeCalcSourceMode(body.calcSource);
+    const calcSource: CalcSourceMode = normalizeCalcSourceMode(body.calcSource);
+    const useTeslaTools = calculatorType === 'tesla' && calcSource === 'calculator';
     const serializedContext = serializeContext(body.coilContext);
-    const systemInstruction =
-      calculatorType === 'flat'
-        ? buildFlatCoilSystemInstruction(serializedContext, wireMeasureMode)
-        : buildSystemInstruction(serializedContext, wireMeasureMode, calcSource);
+    const systemInstruction = buildModuleSystemInstruction(
+      calculatorType,
+      serializedContext,
+      wireMeasureMode,
+      calcSource
+    );
     const contents = buildContents(history, validated.question);
 
     const streamModel = async (model: string, firstChunkTimeoutMs: number): Promise<string> => {
@@ -807,7 +1000,7 @@ async function startServer() {
       let reply = '';
       let toolCallsCount = 0;
 
-      if (calcSource === 'calculator') {
+      if (useTeslaTools) {
         try {
           const out = await runWithToolsLoop(
             ai,

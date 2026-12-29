@@ -823,7 +823,36 @@
         .ai-msg.assistant {
             align-self: flex-start;
             background: var(--input-bg);
-            border-left: 3px solid var(--accent-color);
+            border-left: 4px solid #0ea5e9;
+        }
+        .ai-msg.assistant.src-offline {
+            border-left-color: #22c55e;
+        }
+        .ai-msg.assistant.src-formula {
+            border-left-color: #0ea5e9;
+        }
+        .ai-msg.assistant.src-ai {
+            border-left-color: #f59e0b;
+        }
+        .ai-src-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 7px;
+            border-radius: 5px;
+            font-size: 0.96em;
+            font-weight: 700;
+            border: 1px solid rgba(34, 197, 94, 0.45);
+            background: rgba(34, 197, 94, 0.14);
+            color: var(--text-color);
+        }
+        .ai-msg.assistant.src-formula .ai-src-badge {
+            border-color: rgba(14, 165, 233, 0.5);
+            background: rgba(14, 165, 233, 0.14);
+        }
+        .ai-msg.assistant.src-ai .ai-src-badge {
+            border-color: rgba(245, 158, 11, 0.55);
+            background: rgba(245, 158, 11, 0.15);
         }
         .ai-msg.system {
             align-self: stretch;
@@ -848,7 +877,7 @@
             font-size: 0.74em;
             font-weight: bold;
             color: var(--subtext-color);
-            margin-bottom: 4px;
+            margin-bottom: 6px;
         }
         .ai-msg-body code {
             background: var(--card-bg);
@@ -887,6 +916,20 @@
             display: flex;
             flex-direction: column;
             gap: 6px;
+        }
+        .btn-ai-mic {
+            border: 1px solid var(--border-color);
+            background: var(--input-bg);
+            color: var(--text-color);
+            font-size: 0.92em;
+            padding: 6px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        .btn-ai-mic.is-rec {
+            border-color: rgba(239, 68, 68, 0.85);
+            background: rgba(239, 68, 68, 0.16);
+            color: #ef5350;
         }
         .ai-context-box {
             margin-bottom: 10px;
@@ -1695,13 +1738,22 @@
             <div class="term-card-header">
                 <h3>🤖 ИИ-помощник по плоской катушке</h3>
                 <div class="term-header-btns">
+                    <button type="button" class="btn term-btn-sm" id="flatAiMasterBtn" onclick="toggleFlatAiEnabled()" title="Полностью включить или отключить ИИ-модуль (100% автономия)">⚡ ИИ: ВКЛ</button>
                     <button type="button" class="btn term-btn-sm" id="flatAiModeBtn" onclick="toggleFlatAiMode()" title="Переключить между Онлайн (серверный Gemini) и полностью локальным Оффлайн-анализатором">⚡ Онлайн</button>
+                    <button type="button" class="btn term-btn-sm" id="flatAiSourceBtn" onclick="toggleFlatAiCalcSource()" title="Как отвечать онлайн-ИИ: по формулам калькулятора или самостоятельно по своим знаниям">📐 По формулам</button>
                     <button type="button" class="btn term-btn-sm" id="flatAiWireBtn" onclick="toggleFlatAiWireMode()" title="Как трактовать диаметр провода без уточнения">📏 По меди</button>
                     <button type="button" class="btn term-btn-sm" onclick="checkFlatAiStatus()" title="Проверить связь с сервером">🔄</button>
                     <button type="button" class="btn term-btn-sm" onclick="clearFlatAiChat()" title="Очистить историю переписки">🗑️</button>
                 </div>
             </div>
 
+            <div id="flatAiOffLock" style="display:none; padding:26px 16px; text-align:center; border:1px dashed rgba(239,68,68,0.45); border-radius:10px; background:rgba(239,68,68,0.06); margin:8px 0;">
+                <div style="font-size:1.02rem; font-weight:700; color:#ef5350; margin-bottom:6px;">🔒 ИИ-модуль отключён рубильником</div>
+                <div style="font-size:0.86rem; opacity:0.85; max-width:560px; margin:0 auto 14px;">Калькулятор работает в 100% автономном режиме: все расчёты, автопоиск и слоты сравнения локальны, сетевые запросы к ИИ полностью заблокированы.</div>
+                <button type="button" class="btn btn-primary" onclick="toggleFlatAiEnabled(true)">⚡ Включить ИИ-модуль</button>
+            </div>
+
+            <div id="flatAiWorkspace">
             <div class="ai-status-line" id="flatAiStatusLine">
                 <span class="ai-dot" id="flatAiDot"></span>
                 <span id="flatAiStatusText">Нажмите «Онлайн» или задайте вопрос — статус проверится автоматически</span>
@@ -1710,6 +1762,7 @@
             <div class="ai-context-box" id="flatAiContextBox"></div>
 
             <div class="term-chip-row" style="margin-top:0; margin-bottom:10px;">
+                <button type="button" class="term-chip" onclick="askFlatAiPreset('Что это за калькулятор и что здесь можно посчитать?')">Что это за калькулятор?</button>
                 <button type="button" class="term-chip" onclick="askFlatAiPreset('Разбери параметры моей текущей плоской катушки: всё ли хорошо с совмещением LC и 1/4 λ, добротностью Q и зазором?')">Разбор текущей катушки</button>
                 <button type="button" class="term-chip" onclick="askFlatAiPreset('Как лучше совместить LC и 1/4 λ на моей катушке: ёмкостью/оснасткой или числом витков?')">Совместить LC ↔ 1/4 λ</button>
                 <button type="button" class="term-chip" onclick="askFlatAiPreset('Как повысить добротность Q и уменьшить потери R_AC на моей плоской катушке?')">Как поднять Q</button>
@@ -1722,11 +1775,13 @@
             <div class="ai-input-row">
                 <textarea class="ai-textarea" id="flatAiInput" placeholder="Задайте вопрос по плоской катушке (Enter — отправить, Shift+Enter — новая строка)..."></textarea>
                 <div class="ai-send-col">
+                    <button type="button" class="btn-ai-mic" id="flatAiMicBtn" onclick="toggleFlatAiVoiceInput()" title="Диктовать голосом через микрофон" aria-label="Диктовать голосом">🎤 Голос</button>
                     <button type="button" class="btn btn-primary" id="flatAiSendBtn" onclick="sendFlatAiQuestion()">🚀 Спросить</button>
                     <button type="button" class="btn btn-ai-stop" id="flatAiStopBtn" onclick="stopFlatAiRequest()" style="display:none;">⏹ Стоп</button>
                 </div>
             </div>
             <div class="term-note">💡 В режиме <b>Онлайн</b> используется серверный API (без ключей в браузере), а ответы с параметрами автоматически получают кнопки <b>«⚡ В расчёт»</b> и <b>«🔎 В автопоиск»</b>. В режиме <b>Оффлайн</b> работает мгновенный локальный разбор без сети.</div>
+            </div>
         </div>
     </div>
 </div>
@@ -4324,7 +4379,9 @@
     // ==================== ИИ-ПОМОЩНИК ПЛОСКОЙ КАТУШКИ ====================
     const FLAT_AI_STORAGE_KEY = 'flat_coil_ai_v1';
     let flatAiState = {
+        enabled: true,
         mode: 'online', // 'online' | 'offline'
+        calcSource: 'calculator', // 'calculator' | 'ai'
         wireMode: 'copper', // 'copper' | 'enamel'
         history: [] // [{ role: 'user'|'model', text: string, source: 'online'|'offline'|'error', model?: string }]
     };
@@ -4379,7 +4436,9 @@
     function saveFlatAiState() {
         try {
             localStorage.setItem(FLAT_AI_STORAGE_KEY, JSON.stringify({
+                enabled: flatAiState.enabled !== false,
                 mode: flatAiState.mode,
+                calcSource: flatAiState.calcSource === 'ai' ? 'ai' : 'calculator',
                 wireMode: flatAiState.wireMode,
                 history: flatAiState.history.slice(-30)
             }));
@@ -4392,7 +4451,9 @@
             if (!raw) return;
             const p = JSON.parse(raw);
             if (!p || typeof p !== 'object') return;
+            if (typeof p.enabled === 'boolean') flatAiState.enabled = p.enabled;
             if (p.mode === 'online' || p.mode === 'offline') flatAiState.mode = p.mode;
+            if (p.calcSource === 'calculator' || p.calcSource === 'ai') flatAiState.calcSource = p.calcSource;
             if (p.wireMode === 'copper' || p.wireMode === 'enamel') flatAiState.wireMode = p.wireMode;
             if (Array.isArray(p.history)) {
                 flatAiState.history = p.history
@@ -4449,10 +4510,55 @@
     }
 
     function syncFlatAiButtons() {
+        const masterBtn = document.getElementById('flatAiMasterBtn');
         const modeBtn = document.getElementById('flatAiModeBtn');
+        const srcBtn = document.getElementById('flatAiSourceBtn');
         const wireBtn = document.getElementById('flatAiWireBtn');
-        if (modeBtn) modeBtn.textContent = flatAiState.mode === 'online' ? '⚡ Онлайн' : '🔌 Оффлайн';
+        const ws = document.getElementById('flatAiWorkspace');
+        const lock = document.getElementById('flatAiOffLock');
+        const isOn = flatAiState.enabled !== false;
+        const isOff = flatAiState.mode === 'offline';
+        if (masterBtn) {
+            masterBtn.textContent = isOn ? '⚡ ИИ: ВКЛ' : '🔒 ИИ: ВЫКЛ';
+            masterBtn.style.borderColor = isOn ? '' : 'rgba(239,68,68,0.6)';
+            masterBtn.style.color = isOn ? '' : '#ef5350';
+        }
+        if (ws) ws.style.display = isOn ? '' : 'none';
+        if (lock) lock.style.display = isOn ? 'none' : 'block';
+        if (modeBtn) modeBtn.textContent = isOff ? '🔌 Оффлайн' : '⚡ Онлайн';
+        if (srcBtn) {
+            const useCalc = isOff || flatAiState.calcSource !== 'ai';
+            srcBtn.textContent = useCalc ? '📐 По формулам' : '🧠 Свои знания';
+            srcBtn.disabled = isOff;
+            srcBtn.style.opacity = isOff ? '0.55' : '';
+            srcBtn.title = isOff
+                ? 'В офлайн-режиме всегда используются встроенные формулы калькулятора'
+                : 'Как отвечать онлайн-ИИ: по формулам калькулятора или самостоятельно по своим знаниям';
+        }
         if (wireBtn) wireBtn.textContent = flatAiState.wireMode === 'enamel' ? '📏 По лаку' : '📏 По меди';
+    }
+
+    function toggleFlatAiCalcSource() {
+        if (flatAiState.mode === 'offline') return;
+        flatAiState.calcSource = flatAiState.calcSource === 'ai' ? 'calculator' : 'ai';
+        saveFlatAiState();
+        syncFlatAiButtons();
+    }
+
+    function toggleFlatAiEnabled(forceState) {
+        stopFlatAiVoiceInput(true);
+        stopFlatAiRequest();
+        flatAiState.enabled = typeof forceState === 'boolean' ? forceState : !(flatAiState.enabled !== false);
+        saveFlatAiState();
+        syncFlatAiButtons();
+        if (flatAiState.enabled) {
+            updateFlatAiContextPreview();
+            renderFlatAiChat();
+            if (flatAiState.mode === 'online') checkFlatAiStatus();
+            else setFlatAiStatus('warn', 'Оффлайн-режим: локальный разбор без сети');
+        } else {
+            setFlatAiStatus('err', 'Отключено рубильником (100% оффлайн)');
+        }
     }
 
     function setFlatAiStatus(dotClass, text) {
@@ -4467,7 +4573,9 @@
         flatAiState.mode = flatAiState.mode === 'online' ? 'offline' : 'online';
         saveFlatAiState();
         syncFlatAiButtons();
-        if (flatAiState.mode === 'offline') {
+        if (flatAiState.enabled === false) {
+            setFlatAiStatus('err', 'Отключено рубильником (100% оффлайн)');
+        } else if (flatAiState.mode === 'offline') {
             setFlatAiStatus('warn', 'Оффлайн-режим: локальный разбор без сети');
         } else {
             checkFlatAiStatus();
@@ -4503,7 +4611,14 @@
                 html += `<div class="ai-msg error"><div class="ai-msg-head"><span>Ошибка</span></div><div class="ai-msg-body">${formatFlatAiText(m.text)}</div></div>`;
             } else {
                 const { cleanText, params } = extractFlatParamsBlock(m.text);
-                const badge = m.source === 'offline' ? '🔌 Оффлайн-анализ' : `⚡ ИИ (${escapeHtmlSafe(m.model || 'Gemini')})`;
+                const isOffline = m.source === 'offline';
+                const isAiKnowledge = !isOffline && m.calcSource === 'ai';
+                const srcCls = isOffline ? 'src-offline' : (isAiKnowledge ? 'src-ai' : 'src-formula');
+                const badge = isOffline
+                    ? '🔌 Внутренние формулы · офлайн'
+                    : (isAiKnowledge
+                        ? `🧠 По знаниям ИИ · ${escapeHtmlSafe(m.model || 'Gemini')}`
+                        : `🧮 По внутренним формулам · ${escapeHtmlSafe(m.model || 'Gemini')}`);
                 let actions = '';
                 if (params) {
                     actions = `<div class="ai-msg-actions">
@@ -4511,12 +4626,15 @@
                         <button type="button" class="btn term-btn-sm" onclick="applyFlatAiParams(${idx}, 'search')">🔎 В автопоиск</button>
                     </div>`;
                 }
-                html += `<div class="ai-msg assistant"><div class="ai-msg-head"><span>${badge}</span><button type="button" class="btn term-btn-sm" style="padding:2px 6px; font-size:0.75em;" onclick="copyFlatAiMessage(${idx})" title="Копировать">📋</button></div><div class="ai-msg-body">${formatFlatAiText(cleanText)}</div>${actions}</div>`;
+                html += `<div class="ai-msg assistant ${srcCls}"><div class="ai-msg-head"><span class="ai-src-badge">${badge}</span><button type="button" class="btn term-btn-sm" style="padding:2px 6px; font-size:0.75em;" onclick="copyFlatAiMessage(${idx})" title="Копировать">📋</button></div><div class="ai-msg-body">${formatFlatAiText(cleanText)}</div>${actions}</div>`;
             }
         });
         if (streamingText !== null) {
             const { cleanText } = extractFlatParamsBlock(streamingText);
-            html += `<div class="ai-msg assistant"><div class="ai-msg-head"><span>⚡ ИИ печатает…</span></div><div class="ai-msg-body">${formatFlatAiText(cleanText || '…')}</div></div>`;
+            const streamIsAi = flatAiState.calcSource === 'ai';
+            const streamCls = streamIsAi ? 'src-ai' : 'src-formula';
+            const streamBadge = streamIsAi ? '🧠 По знаниям ИИ · печатает…' : '🧮 По внутренним формулам · печатает…';
+            html += `<div class="ai-msg assistant ${streamCls}"><div class="ai-msg-head"><span class="ai-src-badge">${streamBadge}</span></div><div class="ai-msg-body">${formatFlatAiText(cleanText || '…')}</div></div>`;
         }
         log.innerHTML = html;
         log.scrollTop = log.scrollHeight;
@@ -4703,6 +4821,10 @@
     }
 
     async function checkFlatAiStatus() {
+        if (flatAiState.enabled === false) {
+            setFlatAiStatus('err', 'Отключено рубильником (100% оффлайн)');
+            return;
+        }
         if (flatAiState.mode === 'offline') {
             setFlatAiStatus('warn', 'Оффлайн-режим: локальный разбор без сети');
             return;
@@ -4727,6 +4849,10 @@
 
     function onOpenFlatAiTab() {
         syncFlatAiButtons();
+        if (flatAiState.enabled === false) {
+            setFlatAiStatus('err', 'Отключено рубильником (100% оффлайн)');
+            return;
+        }
         updateFlatAiContextPreview();
         renderFlatAiChat();
         if (!flatAiStatusCheckedOnce) {
@@ -4738,6 +4864,17 @@
 
     function buildOfflineFlatAnalysis(question) {
         const c = collectFlatCoilContext();
+        const ql = String(question || '').toLowerCase();
+        if (/(что это за калькулятор|что за калькулятор|что ты умее|что можно посчит|что здесь можно|зачем этот|для чего этот|опиши.*калькулятор|возможности|справка)/.test(ql)) {
+            return [
+                '**Калькулятор плоской спиральной катушки (Архимедова / «блин»):**',
+                '• Считает геометрию намотки (`D_in`, `D_out`, `N`, зазор `s`, длину провода, ГОСТ ПЭТВ-2 медь ↔ лак).',
+                '• Вычисляет индуктивность `L` по формуле Уилера для плоской спирали, сосредоточенный `LC`-резонанс и волновые `1/4 λ` / `1/2 λ` с учётом `k_z`.',
+                '• Оценивает совмещение резонансов (%), сопротивления `R_DC` / `R_AC` (скин-эффект и эффект близости) и добротность `Q`.',
+                '• Подбирает терминал (тор, шар, банка, крышка, диск), выполняет **автопоиск** под заданную частоту и сравнивает варианты в слотах **A–E**.',
+                `Сейчас в расчёте: \`${c.coilName}\`, \`D_out=${c.dOut_mm ?? '—'} мм\`, \`L=${c.inductance_uH ?? '—'} мкГн\`, \`f_LC=${c.f_LC}\`, \`Q=${c.Q}\`.`
+            ].join('\n');
+        }
         const tips = [];
         const dOut = c.dOut_mm || 0;
         const matchNum = parseFloat(String(c.resonanceMatch).replace('%', ''));
@@ -4789,6 +4926,174 @@
         renderFlatAiChat();
     }
 
+    let flatVoiceMode = null;
+    let flatVoiceRecorder = null;
+    let flatVoiceStream = null;
+    let flatVoiceChunks = [];
+    let flatVoiceTimer = null;
+    let flatVoiceSpeechRec = null;
+    let flatVoiceBaseText = '';
+    let flatVoiceBusy = false;
+
+    function resetFlatMicBtn() {
+        const btn = document.getElementById('flatAiMicBtn');
+        if (!btn) return;
+        btn.classList.remove('is-rec');
+        btn.disabled = flatVoiceBusy;
+        btn.textContent = flatVoiceBusy ? '⏳ …' : '🎤 Голос';
+    }
+
+    function stopFlatAiVoiceInput(discard = false) {
+        if (flatVoiceTimer) { clearTimeout(flatVoiceTimer); flatVoiceTimer = null; }
+        if (flatVoiceMode === 'speech' && flatVoiceSpeechRec) {
+            const rec = flatVoiceSpeechRec;
+            flatVoiceSpeechRec = null;
+            flatVoiceMode = null;
+            try { discard ? rec.abort() : rec.stop(); } catch (e) {}
+            resetFlatMicBtn();
+            return;
+        }
+        if (flatVoiceMode === 'recorder' && flatVoiceRecorder) {
+            const rec = flatVoiceRecorder;
+            flatVoiceRecorder = null;
+            flatVoiceMode = null;
+            if (discard) { flatVoiceChunks = []; rec.onstop = null; }
+            try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
+            if (flatVoiceStream) {
+                try { flatVoiceStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+                flatVoiceStream = null;
+            }
+            resetFlatMicBtn();
+        }
+    }
+
+    function startFlatSpeechFallback() {
+        const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+        if (!Ctor) {
+            setFlatAiStatus('warn', 'Микрофон не поддерживается в этом браузере');
+            return;
+        }
+        try {
+            const rec = new Ctor();
+            rec.lang = 'ru-RU';
+            rec.continuous = true;
+            rec.interimResults = true;
+            const inp = document.getElementById('flatAiInput');
+            const btn = document.getElementById('flatAiMicBtn');
+            flatVoiceBaseText = (inp?.value || '').trim();
+            flatVoiceSpeechRec = rec;
+            flatVoiceMode = 'speech';
+            if (btn) { btn.classList.add('is-rec'); btn.textContent = '⏹ Стоп'; }
+            setFlatAiStatus('warn', 'Слушаю микрофон… нажмите ⏹ чтобы остановить');
+            rec.onresult = (ev) => {
+                let fin = '', inter = '';
+                for (let i = 0; i < ev.results.length; i++) {
+                    const p = ev.results[i][0]?.transcript || '';
+                    if (ev.results[i].isFinal) fin += p;
+                    else inter += p;
+                }
+                const comb = `${fin} ${inter}`.replace(/\s+/g, ' ').trim();
+                if (inp) inp.value = flatVoiceBaseText ? `${flatVoiceBaseText} ${comb}`.trim() : comb;
+            };
+            rec.onerror = (ev) => {
+                if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed') {
+                    setFlatAiStatus('err', 'Доступ к микрофону запрещён браузером');
+                }
+                stopFlatAiVoiceInput(true);
+            };
+            rec.onend = () => { flatVoiceSpeechRec = null; flatVoiceMode = null; resetFlatMicBtn(); };
+            rec.start();
+        } catch (e) {
+            stopFlatAiVoiceInput(true);
+            setFlatAiStatus('err', 'Не удалось запустить голосовой ввод');
+        }
+    }
+
+    async function toggleFlatAiVoiceInput() {
+        if (flatAiState.enabled === false || flatVoiceBusy) return;
+        if (flatVoiceMode) { stopFlatAiVoiceInput(false); return; }
+        const canServer = location.protocol !== 'file:' && flatAiState.mode !== 'offline' && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== 'undefined';
+        if (!canServer) { startFlatSpeechFallback(); return; }
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            flatVoiceStream = stream;
+            flatVoiceChunks = [];
+            let chosenMime = '';
+            for (const m of ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']) {
+                try { if (MediaRecorder.isTypeSupported(m)) { chosenMime = m; break; } } catch (e) {}
+            }
+            let rec;
+            try { rec = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime, audioBitsPerSecond: 32000 }) : new MediaRecorder(stream); }
+            catch (e) { rec = new MediaRecorder(stream); }
+            const actualMime = rec.mimeType || chosenMime || 'audio/webm';
+            flatVoiceRecorder = rec;
+            flatVoiceMode = 'recorder';
+            const btn = document.getElementById('flatAiMicBtn');
+            if (btn) { btn.classList.add('is-rec'); btn.textContent = '⏹ Стоп'; }
+            setFlatAiStatus('warn', 'Идёт запись… нажмите ⏹ чтобы завершить');
+            rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) flatVoiceChunks.push(ev.data); };
+            rec.onstop = async () => {
+                const chunks = flatVoiceChunks.slice();
+                flatVoiceChunks = [];
+                if (flatVoiceStream) {
+                    try { flatVoiceStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+                    flatVoiceStream = null;
+                }
+                const blob = new Blob(chunks, { type: actualMime });
+                if (blob.size < 200) {
+                    setFlatAiStatus('warn', 'Запись слишком короткая — попробуйте ещё раз');
+                    resetFlatMicBtn();
+                    return;
+                }
+                flatVoiceBusy = true;
+                resetFlatMicBtn();
+                setFlatAiStatus('warn', 'Распознаю речь…');
+                try {
+                    const audioBase64 = await new Promise((resolve, reject) => {
+                        const r = new FileReader();
+                        r.onload = () => { const s = String(r.result || ''); const i = s.indexOf(','); resolve(i >= 0 ? s.slice(i + 1) : s); };
+                        r.onerror = () => reject(new Error('Ошибка чтения аудио'));
+                        r.readAsDataURL(blob);
+                    });
+                    const res = await flatAiFetchJson('/api/ai/transcribe', {
+                        method: 'POST',
+                        body: JSON.stringify({ audioBase64, mimeType: actualMime }),
+                        timeoutMs: 30000
+                    });
+                    const data = JSON.parse(res.text || '{}');
+                    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+                    const spoken = String(data.text || '').trim();
+                    const inp = document.getElementById('flatAiInput');
+                    if (spoken && inp) {
+                        const cur = (inp.value || '').trim();
+                        inp.value = cur ? `${cur} ${spoken}` : spoken;
+                        inp.focus();
+                        setFlatAiStatus('ok', 'Текст распознан — проверьте и отправьте');
+                    } else {
+                        setFlatAiStatus('warn', 'Речь не распознана — попробуйте громче');
+                    }
+                } catch (err) {
+                    setFlatAiStatus('err', `Не удалось распознать: ${err?.message || 'нет связи'}`);
+                } finally {
+                    flatVoiceBusy = false;
+                    resetFlatMicBtn();
+                }
+            };
+            rec.start();
+            flatVoiceTimer = setTimeout(() => stopFlatAiVoiceInput(false), 58000);
+        } catch (e) {
+            if (flatVoiceStream) {
+                try { flatVoiceStream.getTracks().forEach(t => t.stop()); } catch (err) {}
+                flatVoiceStream = null;
+            }
+            flatVoiceRecorder = null;
+            flatVoiceMode = null;
+            resetFlatMicBtn();
+            if (window.SpeechRecognition || window.webkitSpeechRecognition) startFlatSpeechFallback();
+            else setFlatAiStatus('err', 'Нет доступа к микрофону — разрешите микрофон в браузере');
+        }
+    }
+
     function askFlatAiPreset(text) {
         const inp = document.getElementById('flatAiInput');
         if (inp) inp.value = text;
@@ -4797,6 +5102,10 @@
 
     async function sendFlatAiQuestion() {
         if (flatAiActiveReq) return;
+        if (flatAiState.enabled === false) {
+            showTermToast('ИИ-модуль отключён рубильником — включите его для работы');
+            return;
+        }
         const inp = document.getElementById('flatAiInput');
         const question = (inp?.value || '').trim();
         if (!question) return;
@@ -4805,7 +5114,7 @@
 
         flatAiState.history.push({ role: 'user', text: question, source: flatAiState.mode });
         if (flatAiState.mode === 'offline') {
-            flatAiState.history.push({ role: 'model', text: buildOfflineFlatAnalysis(question), source: 'offline' });
+            flatAiState.history.push({ role: 'model', text: buildOfflineFlatAnalysis(question), source: 'offline', calcSource: 'calculator' });
             saveFlatAiState();
             renderFlatAiChat();
             return;
@@ -4827,7 +5136,7 @@
             history: historyForApi,
             coilContext: collectFlatCoilContext(),
             wireMeasureMode: flatAiState.wireMode,
-            calcSource: 'ai',
+            calcSource: flatAiState.calcSource === 'ai' ? 'ai' : 'calculator',
             calculatorType: 'flat'
         });
 
@@ -4897,8 +5206,9 @@
             if (streamError && !streamedReply) {
                 flatAiState.history.push({ role: 'model', text: streamError, source: 'error' });
             } else if (streamedReply.trim()) {
-                flatAiState.history.push({ role: 'model', text: streamedReply.trim(), source: 'online', model: usedModel });
-                setFlatAiStatus('ok', `Онлайн · ${usedModel}`);
+                const effSrc = flatAiState.calcSource === 'ai' ? 'ai' : 'calculator';
+                flatAiState.history.push({ role: 'model', text: streamedReply.trim(), source: 'online', model: usedModel, calcSource: effSrc });
+                setFlatAiStatus('ok', `Онлайн · ${effSrc === 'ai' ? 'по знаниям ИИ' : 'по внутренним формулам'} · ${usedModel}`);
             } else {
                 flatAiState.history.push({ role: 'model', text: 'Пустой ответ сервера — попробуйте переформулировать вопрос.', source: 'error' });
             }

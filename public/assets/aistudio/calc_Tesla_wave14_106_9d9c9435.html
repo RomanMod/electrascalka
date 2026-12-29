@@ -577,7 +577,32 @@
         }
         .ai-msg.assistant {
             align-self: flex-start; background-color: var(--card-bg);
-            border-left: 3px solid var(--success-color);
+            border-left: 4px solid var(--success-color);
+        }
+        .ai-msg.assistant.src-offline {
+            border-left-color: #22c55e;
+        }
+        .ai-msg.assistant.src-formula {
+            border-left-color: #0ea5e9;
+        }
+        .ai-msg.assistant.src-ai {
+            border-left-color: #f59e0b;
+        }
+        .ai-src-badge {
+            display: inline-flex; align-items: center; gap: 4px;
+            padding: 2px 7px; border-radius: 5px;
+            font-size: 0.72rem; font-weight: 700; letter-spacing: 0.01em;
+            border: 1px solid rgba(34, 197, 94, 0.45);
+            background: rgba(34, 197, 94, 0.14);
+            color: var(--text-main);
+        }
+        .ai-msg.assistant.src-formula .ai-src-badge {
+            border-color: rgba(14, 165, 233, 0.5);
+            background: rgba(14, 165, 233, 0.14);
+        }
+        .ai-msg.assistant.src-ai .ai-src-badge {
+            border-color: rgba(245, 158, 11, 0.55);
+            background: rgba(245, 158, 11, 0.15);
         }
         .ai-msg.system {
             align-self: stretch; max-width: 100%; background-color: var(--card-bg);
@@ -588,7 +613,7 @@
             border-color: var(--danger-color); color: var(--text-main);
         }
         .ai-msg-head {
-            font-size: 0.72rem; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;
+            font-size: 0.72rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px;
             display: flex; align-items: center; justify-content: space-between; gap: 8px;
         }
         .ai-msg code {
@@ -9988,13 +10013,13 @@ function setAiCalcSourceMode(mode) {
 function formatOnlineAiBadge(modelLabel, calcSource, toolCallsCount) {
     const model = modelLabel || 'gemini';
     if (calcSource === 'ai') {
-        return `🌐 Gemini · 🧠 Свои знания ИИ (${model})`;
+        return `🧠 По знаниям ИИ · ${model}`;
     }
     const n = Number(toolCallsCount) || 0;
     const toolNote = n > 0
         ? ` · ${n} ${n === 1 ? 'вызов' : (n < 5 ? 'вызова' : 'вызовов')}`
         : '';
-    return `🌐 Gemini · 🧮 Формулы калькулятора${toolNote} (${model})`;
+    return `🧮 По внутренним формулам${toolNote} · ${model}`;
 }
 function detectQuestionWireMode(question) {
     const q = String(question || '').toLowerCase();
@@ -12337,18 +12362,21 @@ function runOfflineCoilAssistant(question, ctx) {
         sections.push(`📖 **Из встроенной Вики:**\n${wikiText}`);
     }
 
-    if (!sections.length) {
+    if (!sections.length || /(что это за калькулятор|что за калькулятор|что здесь можно посчит|что тут считать|зачем этот калькулятор|для чего этот калькулятор|опиши.*калькулятор)/.test(qNorm)) {
         const currentSummary = s
             ? `Сейчас в расчёте: \`f_LC=${s.fLc_kHz} кГц\`, \`f_VF=${s.fVf_kHz} кГц\`, совмещение **${s.matchPercent}%**, \`Q=${s.Q}\`, \`H:D=${s.hdRatio}:1\`, \`C1=${s.C1_nF} нФ\`.`
             : 'Параметры расчёта не приложены.';
-        sections.push(
-            `Я встроенный оффлайн-решатель (работаю без сети по точным формулам калькулятора). ${currentSummary}\n\n` +
-            `Что я умею подбирать и проверять локально (полный список в кнопке **«💬 Фразы для ИИ»** и в **📖 Вики**):\n` +
+        sections.unshift(
+            `**Калькулятор Катушки Теслы (цилиндр и конус, λ/4 и λ/2):**\n` +
+            `• Считает индуктивность \`L2\` (Уилер), собственную ёмкость \`C2\` (Медхёрст), ёмкость терминалов (тор, шар, крышка, банка), \`f_LC\`, волновой резонанс \`f_VF\`, совмещение (%), добротность \`Q\`, скин-эффект и \`R_DC/R_AC\`.\n` +
+            `• Рассчитывает первичный контур (\`L1\`, \`C1\`, связь \`k\`), литцендрат, конусные каркасы, оценку стримера и риски пробоя/большого зазора.\n` +
+            `• Включает **автоподбор** витков и каркасов, сравнение в слотах **A–E**, экспорт паспорта и встроенную **Вики**.\n\n` +
+            `${currentSummary}\n\n` +
+            `Примеры запросов (полный список — в **«💬 Фразы для ИИ»**):\n` +
             `• _«Подбери 2 катушки на 1,500 кГц, размеры и провод»_\n` +
             `• _«У меня есть 200 метров провода 0.25 и конденсатор 15 нФ — какая получится катушка?»_\n` +
             `• _«Подбери конус 80 на 40 на 500 кГц с литцендратом для DRSSTC»_\n` +
-            `• _«Оцени длину стримера при 1 кВт и риск пробоя»_\n` +
-            `• _«Подбери зазор для моей катушки»_ или _«Проверь текущий расчёт»_`
+            `• _«Оцени длину стримера при 1 кВт и риск пробоя»_`
         );
     }
 
@@ -14440,12 +14468,22 @@ function appendAiMessage({ role, text, badge, actionHtml, savedMsgId }) {
     const log = document.getElementById('aiChatLog');
     if (!log) return null;
     const msg = document.createElement('div');
-    msg.className = 'ai-msg ' + (role || 'assistant');
+    let srcCls = '';
+    if (role === 'assistant') {
+        const b = String(badge || '');
+        if (/оффлайн/i.test(b)) srcCls = ' src-offline';
+        else if (/знания/i.test(b)) srcCls = ' src-ai';
+        else srcCls = ' src-formula';
+    }
+    msg.className = 'ai-msg ' + (role || 'assistant') + srcCls;
 
     const head = document.createElement('div');
     head.className = 'ai-msg-head';
     const who = role === 'user' ? 'Вы' : role === 'error' ? 'Ошибка сервиса ИИ' : (badge || 'Инженерный помощник');
-    head.innerHTML = `<span>${escapeHtml(who)}</span><span>${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</span>`;
+    const whoHtml = role === 'assistant'
+        ? `<span class="ai-src-badge">${escapeHtml(who)}</span>`
+        : `<span>${escapeHtml(who)}</span>`;
+    head.innerHTML = `${whoHtml}<span>${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</span>`;
 
     const body = document.createElement('div');
     body.innerHTML = formatAiMessageHtml(text);
@@ -15109,7 +15147,7 @@ async function sendAiMessage(presetText, opts) {
     if (aiState.mode === 'offline') {
         const rawReply = runOfflineCoilAssistant(question, coilContext);
         const { displayText, calcParams, calcVariants } = getMergedAiCalcParams(rawReply, false);
-        const offlineBadge = '🔌 Оффлайн · 🧮 Формулы калькулятора';
+        const offlineBadge = '🔌 Внутренние формулы · офлайн';
         const savedId = registerAiSavedMessage({
             question,
             userBubbleText,
@@ -15175,10 +15213,11 @@ async function sendAiMessage(presetText, opts) {
         const log = document.getElementById('aiChatLog');
         if (!log) return;
         streamMsgEl = document.createElement('div');
-        streamMsgEl.className = 'ai-msg assistant';
+        streamMsgEl.className = 'ai-msg assistant ' + (finalCalcSource === 'ai' ? 'src-ai' : 'src-formula');
         const head = document.createElement('div');
         head.className = 'ai-msg-head';
         streamHeadWhoEl = document.createElement('span');
+        streamHeadWhoEl.className = 'ai-src-badge';
         streamHeadWhoEl.textContent = formatOnlineAiBadge(modelLabel || 'free', finalCalcSource, finalToolCallsCount);
         const timeSpan = document.createElement('span');
         timeSpan.textContent = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
@@ -15203,6 +15242,10 @@ async function sendAiMessage(presetText, opts) {
         } else if (evt.type === 'chunk' && typeof evt.text === 'string') {
             accumulatedReply += evt.text;
             ensureStreamBubble(finalModel);
+            if (streamMsgEl) {
+                streamMsgEl.classList.toggle('src-ai', finalCalcSource === 'ai');
+                streamMsgEl.classList.toggle('src-formula', finalCalcSource !== 'ai');
+            }
             if (streamHeadWhoEl) streamHeadWhoEl.textContent = formatOnlineAiBadge(finalModel, finalCalcSource, finalToolCallsCount);
             const previewParsed = getMergedAiCalcParams(accumulatedReply, true);
             if (streamBodyEl) streamBodyEl.innerHTML = formatAiMessageHtml(previewParsed.displayText);
@@ -15304,6 +15347,10 @@ async function sendAiMessage(presetText, opts) {
             historyBeforeAsk
         });
         ensureStreamBubble(finalModel);
+        if (streamMsgEl) {
+            streamMsgEl.classList.toggle('src-ai', finalCalcSource === 'ai');
+            streamMsgEl.classList.toggle('src-formula', finalCalcSource !== 'ai');
+        }
         if (streamHeadWhoEl) streamHeadWhoEl.textContent = onlineBadge;
         if (streamBodyEl) streamBodyEl.innerHTML = formatAiMessageHtml(finalDisplay);
         if (streamMsgEl) {
