@@ -1321,8 +1321,14 @@
                     </select>
                 </div>
                 <div class="form-group" id="freqInputGroup">
-                    <label for="targetFreq" data-wiki="flc">Целевая частота (кГц):</label>
-                    <input type="number" id="targetFreq" value="1000" step="10" min="1" oninput="calculate()">
+                    <label for="targetFreq" data-wiki="flc">Целевая частота:</label>
+                    <div style="display:flex; gap:6px; align-items:stretch;">
+                        <input type="number" id="targetFreq" value="1000" step="10" min="1" oninput="calculate()" style="flex:1; min-width:0;">
+                        <select id="targetFreqUnit" onchange="onTargetFreqUnitChange()" aria-label="Единица целевой частоты" style="flex:0 0 76px; width:76px;">
+                            <option value="kHz" selected>кГц</option>
+                            <option value="MHz">МГц</option>
+                        </select>
+                    </div>
                 </div>
                 <div class="form-group" id="turnsInputGroup" style="display: none;">
                     <label for="manualTurns" data-wiki="calcmode">Число витков (N):</label>
@@ -1641,8 +1647,14 @@
                 <div class="param-subcard-title" data-wiki="search_ranges">Основные параметры поиска</div>
                 <div class="search-row-grid">
                     <div class="form-group">
-                        <label for="searchFreq">Целевая частота (МГц):</label>
-                        <input type="number" id="searchFreq" value="12" step="0.1" min="0.1" oninput="toggleSearchParamInputs()">
+                        <label for="searchFreq">Целевая частота:</label>
+                        <div style="display:flex; gap:6px; align-items:stretch;">
+                            <input type="number" id="searchFreq" value="12000" step="10" min="100" oninput="toggleSearchParamInputs()" style="flex:1; min-width:0;">
+                            <select id="searchFreqUnit" onchange="onSearchFreqUnitChange()" aria-label="Единица целевой частоты автопоиска" style="flex:0 0 76px; width:76px;">
+                                <option value="kHz" selected>кГц</option>
+                                <option value="MHz">МГц</option>
+                            </select>
+                        </div>
                     </div>
                     <div class="form-group">
                         <label for="searchVF">Velocity Factor (VF):</label>
@@ -3439,10 +3451,10 @@ const PRESETS_KEY = 'tesla_presets_v1';
 const COMPARE_KEY = 'tesla_compare_v1';
 const SNAPSHOT_VERSION = '15.1';
 const FIELDS = [
-    'calcMode','targetFreq','manualTurns','manualDiam','baseHeight','manualCable','driveMode','coilShape','frameDiam',
+    'calcMode','targetFreq','targetFreqUnit','manualTurns','manualDiam','baseHeight','manualCable','driveMode','coilShape','frameDiam',
     'coneTopDiam','wireDiam','wireDiamIns','wireInsMode','wireStrands','strandLayout','windingMode','wirePitch','targetWindingH','topType','toroidD1','toroidD2',
     'sphereD','lidD','lidH','canD','canH','manualTopCap','vfInput','primaryType','primaryTurns','primaryTubeD','primaryPitch',
-    'primaryBaseD','searchFreq','searchVF','searchThreshold','searchGround','searchTopType',
+    'primaryBaseD','searchFreq','searchFreqUnit','searchVF','searchThreshold','searchGround','searchTopType',
     'searchTopD1','searchTopD2','searchCable','searchSpeed','searchD','searchd','searchTurnsRange',
     'searchWireInsMode','searchWireInsExact','searchWireStrands','searchStrandLayout',
     'searchWindingMode','searchPitchExact','searchPitchMin','searchPitchMax',
@@ -3479,11 +3491,11 @@ let presets = [];
 let dialogCallback = null;
 
 const DEFAULT_STATE = {
-    calcMode: 'byFreq', targetFreq: 1000, manualTurns: 450, manualDiam: 50, baseHeight: 50, manualCable: 0, driveMode: 'none',
+    calcMode: 'byFreq', targetFreq: 1000, targetFreqUnit: 'kHz', manualTurns: 450, manualDiam: 50, baseHeight: 50, manualCable: 0, driveMode: 'none',
     coilShape: 'cylinder', frameDiam: 50, coneTopDiam: 60, wireDiam: 0.22, wireDiamIns: 0.25, wireInsMode: 'auto', wireStrands: 1, strandLayout: 'twist',
     windingMode: 'close', wirePitch: 0.1, targetWindingH: 100, topType: 'toroid', toroidD1: 120, toroidD2: 35,
     sphereD: 100, lidD: 82, lidH: 10, canD: 66, canH: 168, manualTopCap: 10, vfInput: 0.80, primaryType: 'flat', primaryTurns: 8,
-    primaryTubeD: 6, primaryPitch: 8, primaryBaseD: 60, searchFreq: 12, searchVF: 0.80,
+    primaryTubeD: 6, primaryPitch: 8, primaryBaseD: 60, searchFreq: 12000, searchFreqUnit: 'kHz', searchVF: 0.80,
     searchThreshold: 90, searchGround: 50, searchTopType: 'auto', searchTopD1: 120,
     searchTopD2: 35, searchCable: 0, searchSpeed: 50,
     searchD: '40-45', searchd: '0.14-0.16', searchTurnsRange: '',
@@ -4287,7 +4299,7 @@ function toggleSearchParamInputs() {
     const sLayoutGrp = document.getElementById('searchStrandLayoutGroup');
     if (sLayoutGrp) sLayoutGrp.style.display = sStrands > 1 ? 'block' : 'none';
     const sLayoutSel = document.getElementById('searchStrandLayout')?.value || 'auto';
-    const sFreqMHz = Math.max(0.1, safeNum('searchFreq', 12));
+    const sFreqMHz = Math.max(0.1, getSearchFreqMHz());
     const resolvedLayout = sLayoutSel === 'auto' ? (sFreqMHz >= 3.0 ? 'ribbon' : 'twist') : sLayoutSel;
     const wireHint = document.getElementById('searchWireConfigHint');
     if (wireHint) {
@@ -4627,6 +4639,10 @@ function resetToDefaults() {
             document.getElementById('paginationControls').style.display = 'none';
             document.getElementById('searchStatus').innerHTML = 'Нажмите кнопку, чтобы запустить поиск.';
             Object.keys(DEFAULT_STATE).forEach(id => { const el = document.getElementById(id); if (el) el.value = DEFAULT_STATE[id]; });
+            _lastTargetFreqUnit = getTargetFreqUnit();
+            _lastSearchFreqUnit = getSearchFreqUnit();
+            syncFreqInputAttrs('targetFreq', _lastTargetFreqUnit, false);
+            syncFreqInputAttrs('searchFreq', _lastSearchFreqUnit, true);
             toggleCalcMode(); togglePitchInput(); toggleStrandLayout(); toggleTopInputs(); toggleConeInputs(); toggleSearchTopInputs(); toggleSearchParamInputs();
             updateSearchSpeedLabel(); dataSource = 'manual'; updateSourceBadge(); isLoading = false; calculate();
             try { localStorage.removeItem(STATE_KEY); } catch(e) {}
@@ -4634,6 +4650,85 @@ function resetToDefaults() {
         }
     });
 }
+function syncFreqInputAttrs(inputId, unit, isSearch) {
+    const el = document.getElementById(inputId);
+    if (!el) return;
+    if (unit === 'MHz') {
+        el.step = '0.1';
+        el.min = isSearch ? '0.1' : '0.001';
+    } else {
+        el.step = '10';
+        el.min = isSearch ? '100' : '1';
+    }
+}
+function getTargetFreqUnit() {
+    return document.getElementById('targetFreqUnit')?.value === 'MHz' ? 'MHz' : 'kHz';
+}
+function getSearchFreqUnit() {
+    return document.getElementById('searchFreqUnit')?.value === 'MHz' ? 'MHz' : 'kHz';
+}
+function formatFreqNum(val, decimals) {
+    return String(parseFloat(Number(val).toFixed(decimals)));
+}
+function getTargetFreqKHz() {
+    const unit = getTargetFreqUnit();
+    const raw = safeNum('targetFreq', unit === 'MHz' ? 1 : 1000);
+    return unit === 'MHz' ? raw * 1000 : raw;
+}
+function setTargetFreqKHz(kHz) {
+    const el = document.getElementById('targetFreq');
+    if (!el || !Number.isFinite(Number(kHz)) || Number(kHz) <= 0) return;
+    const unit = getTargetFreqUnit();
+    el.value = unit === 'MHz' ? formatFreqNum(Number(kHz) / 1000, 6) : formatFreqNum(Number(kHz), 3);
+}
+function getSearchFreqMHz() {
+    const unit = getSearchFreqUnit();
+    const raw = safeNum('searchFreq', unit === 'MHz' ? 12 : 12000);
+    return unit === 'kHz' ? raw / 1000 : raw;
+}
+function setSearchFreqMHz(mHz) {
+    const el = document.getElementById('searchFreq');
+    if (!el || !Number.isFinite(Number(mHz)) || Number(mHz) <= 0) return;
+    const unit = getSearchFreqUnit();
+    el.value = unit === 'kHz' ? formatFreqNum(Number(mHz) * 1000, 3) : formatFreqNum(Number(mHz), 6);
+}
+function formatSearchFreqLabel(mHz) {
+    const unit = getSearchFreqUnit();
+    return unit === 'kHz'
+        ? `${formatFreqNum(mHz * 1000, 2)} кГц`
+        : `${formatFreqNum(mHz, 4)} МГц`;
+}
+let _lastTargetFreqUnit = 'kHz';
+let _lastSearchFreqUnit = 'kHz';
+function onTargetFreqUnitChange() {
+    const sel = document.getElementById('targetFreqUnit');
+    const el = document.getElementById('targetFreq');
+    const nextUnit = sel?.value === 'MHz' ? 'MHz' : 'kHz';
+    if (el && nextUnit !== _lastTargetFreqUnit) {
+        const cur = safeNum('targetFreq', 0);
+        if (cur > 0) {
+            el.value = nextUnit === 'MHz' ? formatFreqNum(cur / 1000, 6) : formatFreqNum(cur * 1000, 3);
+        }
+    }
+    _lastTargetFreqUnit = nextUnit;
+    syncFreqInputAttrs('targetFreq', nextUnit, false);
+    if (!isLoading) { calculate(); saveStateDebounced(); }
+}
+function onSearchFreqUnitChange() {
+    const sel = document.getElementById('searchFreqUnit');
+    const el = document.getElementById('searchFreq');
+    const nextUnit = sel?.value === 'MHz' ? 'MHz' : 'kHz';
+    if (el && nextUnit !== _lastSearchFreqUnit) {
+        const cur = safeNum('searchFreq', 0);
+        if (cur > 0) {
+            el.value = nextUnit === 'kHz' ? formatFreqNum(cur * 1000, 3) : formatFreqNum(cur / 1000, 6);
+        }
+    }
+    _lastSearchFreqUnit = nextUnit;
+    syncFreqInputAttrs('searchFreq', nextUnit, true);
+    if (!isLoading) { toggleSearchParamInputs(); saveStateDebounced(); }
+}
+
 function saveState() {
     try {
         const state = {}; FIELDS.forEach(id => { const el = document.getElementById(id); if (el) state[id] = String(el.value); });
@@ -4643,6 +4738,7 @@ function saveState() {
 function saveStateDebounced() { clearTimeout(saveTimer); saveTimer = setTimeout(saveState, 300); }
 function loadState() {
     let migratedSearchTop = false;
+    let migratedSearchFreqUnit = false;
     try {
         const raw = localStorage.getItem(STATE_KEY);
         if (raw) {
@@ -4650,6 +4746,22 @@ function loadState() {
             if (state && typeof state === 'object') {
                 isLoading = true;
                 FIELDS.forEach(id => { const el = document.getElementById(id); if (el && state[id] !== undefined && state[id] !== null) el.value = String(state[id]).replace(/,/g, '.'); });
+                if (!state.targetFreqUnit) {
+                    const tu = document.getElementById('targetFreqUnit');
+                    if (tu) tu.value = 'kHz';
+                }
+                if (!state.searchFreqUnit) {
+                    const su = document.getElementById('searchFreqUnit');
+                    const sf = document.getElementById('searchFreq');
+                    if (su) su.value = 'kHz';
+                    if (sf) {
+                        const oldMHz = parseFloat(String(state.searchFreq ?? '12').replace(/,/g, '.'));
+                        if (Number.isFinite(oldMHz) && oldMHz > 0) {
+                            sf.value = formatFreqNum(oldMHz * 1000, 1);
+                        }
+                    }
+                    migratedSearchFreqUnit = true;
+                }
                 if (state._dataSource) { dataSource = state._dataSource; updateSourceBadge(); }
             }
         }
@@ -4664,9 +4776,13 @@ function loadState() {
     } catch(e) {
     } finally {
         isLoading = true;
+        _lastTargetFreqUnit = getTargetFreqUnit();
+        _lastSearchFreqUnit = getSearchFreqUnit();
+        syncFreqInputAttrs('targetFreq', _lastTargetFreqUnit, false);
+        syncFreqInputAttrs('searchFreq', _lastSearchFreqUnit, true);
         toggleCalcMode(); togglePitchInput(); toggleStrandLayout(); toggleTopInputs(); toggleConeInputs(); toggleSearchTopInputs(); toggleSearchParamInputs(); updateSearchSpeedLabel();
         isLoading = false;
-        if (migratedSearchTop) saveState();
+        if (migratedSearchTop || migratedSearchFreqUnit) saveState();
     }
 }
 
@@ -4908,7 +5024,7 @@ function getLargeGapWarning(gap_mm, turnMinStep_mm, hdRatio, isMultiStrand) {
 function calculate() {
     try {
         const calcMode = document.getElementById('calcMode').value;
-        const fTarget_kHz = Math.max(safeNum('targetFreq', 1000), 1);
+        const fTarget_kHz = Math.max(getTargetFreqKHz(), 1);
         let D_frame = Math.max(safeNum('frameDiam', 50), 1);
         const D_top_cone = Math.max(safeNum('coneTopDiam', D_frame), 1);
         const shape = document.getElementById('coilShape').value;
@@ -5413,7 +5529,7 @@ function runSearch() {
     btn.disabled = true; btn.innerText = '⏳ Идёт поиск...'; stopBtn.style.display = 'block'; stopBtn.disabled = false; stopBtn.innerText = '⏹ Остановить поиск';
     status.innerHTML = '⏳ Перебор конфигураций... Пожалуйста, подождите.'; table.style.display = 'none'; pagination.style.display = 'none'; tbody.innerHTML = ''; lastSearchResults = [];
 
-    const fTarget_MHz = Math.max(safeNum('searchFreq', 12), 0.1), vf = Math.min(Math.max(safeNum('searchVF', 0.80), 0.1), 1.0);
+    const fTarget_MHz = Math.max(getSearchFreqMHz(), 0.1), vf = Math.min(Math.max(safeNum('searchVF', 0.80), 0.1), 1.0);
     const threshold = Math.min(Math.max(safeNum('searchThreshold', 90), 50), 99), groundHeight_cm = Math.max(safeNum('searchGround', 50), 0);
     const isAutoTop = document.getElementById('searchTopType')?.value === 'auto';
     const C_top_search = getSearchTerminalCap(), C_cable = Math.max(safeNum('searchCable', 0), 0), c = 299792458;
@@ -5691,7 +5807,7 @@ function runSearch() {
                     diagHtml += `<br>Частота <b>${fFmt(fTarget_MHz)}</b> физически выше возможностей этого каркаса/провода/терминала. Снизьте частоту, уберите или уменьшите тороид (сейчас <code>C_top = ${C_top_search.toFixed(2)} пФ</code>), увеличьте зазор/шаг или выберите более толстый провод.`;
                     const tenthMHz = Number((fTarget_MHz / 10).toPrecision(3));
                     if (fTarget_MHz >= 4 && hiMHz < fTarget_MHz * 0.8) {
-                        diagHtml += `<br><button type="button" class="btn-wiki" style="margin-top:6px; padding:4px 10px; font-size:0.8rem;" onclick="retrySearchWithFreq(${tenthMHz})">📉 Возможно, имелось в виду ${tenthMHz} МГц? Найти</button>`;
+                        diagHtml += `<br><button type="button" class="btn-wiki" style="margin-top:6px; padding:4px 10px; font-size:0.8rem;" onclick="retrySearchWithFreq(${tenthMHz})">📉 Возможно, имелось в виду ${formatSearchFreqLabel(tenthMHz)}? Найти</button>`;
                     }
                 } else if (loMHz > fTarget_MHz * 1.1) {
                     diagHtml += `<br>Реальная <code>f_LC</code> выше цели — поднимите целевую частоту, добавьте/увеличьте терминал или выберите более тонкий провод / больше витков.`;
@@ -5737,16 +5853,15 @@ function runSearch() {
                 ? `C_top = <b>авто (${cMin.toFixed(2)} пФ)</b>`
                 : `C_top = <b>авто (${cMin.toFixed(2)} – ${cMax.toFixed(2)} пФ)</b>`;
         }
-        status.innerHTML = `✅ Найдено <b>${results.length}</b> (проверено <b>${iterations.toLocaleString()}</b> за <b>${elapsedSec} с</b> · Провод: <b>${wireDesc}</b>).<br>Отсеяно: N — <b>${rejectedByTurns.toLocaleString()}</b>, ${extraRejects}, LC — <b>${rejectedByLC.toLocaleString()}</b>, match — <b>${rejectedByThreshold.toLocaleString()}</b>, VF — <b>${rejectedByVF.toLocaleString()}</b>.<br>${cTopInfo}, C_cable = ${C_cable} пФ, C_ground ≈ ${CgInfo} пФ.<br>Целевая длина: <b>${targetWireLen.toFixed(2)} м</b>. Цель: ${fTarget_MHz} МГц.${insNote}${truncMsg}`;
+        status.innerHTML = `✅ Найдено <b>${results.length}</b> (проверено <b>${iterations.toLocaleString()}</b> за <b>${elapsedSec} с</b> · Провод: <b>${wireDesc}</b>).<br>Отсеяно: N — <b>${rejectedByTurns.toLocaleString()}</b>, ${extraRejects}, LC — <b>${rejectedByLC.toLocaleString()}</b>, match — <b>${rejectedByThreshold.toLocaleString()}</b>, VF — <b>${rejectedByVF.toLocaleString()}</b>.<br>${cTopInfo}, C_cable = ${C_cable} пФ, C_ground ≈ ${CgInfo} пФ.<br>Целевая длина: <b>${targetWireLen.toFixed(2)} м</b>. Цель: ${formatSearchFreqLabel(fTarget_MHz)}.${insNote}${truncMsg}`;
         pagination.style.display = 'flex'; renderPage();
     }
     setTimeout(processChunk, 30);
 }
 
 function retrySearchWithFreq(freqMHz) {
-    const el = document.getElementById('searchFreq');
-    if (el && Number.isFinite(Number(freqMHz)) && Number(freqMHz) > 0) {
-        el.value = String(freqMHz);
+    if (Number.isFinite(Number(freqMHz)) && Number(freqMHz) > 0) {
+        setSearchFreqMHz(Number(freqMHz));
         if (typeof saveState === 'function') saveState();
     }
     runSearch();
@@ -5817,9 +5932,9 @@ function applyToVisual(D, d, d_ins, pitch, N, strands, layout, btn, cTopOverride
         document.getElementById('frameDiam').value = String(D);
         document.getElementById('manualDiam').value = String(D);
         toggleCalcMode();
-        const searchFreqMhz = safeNum('searchFreq', 0);
+        const searchFreqMhz = getSearchFreqMHz();
         if (searchFreqMhz > 0) {
-            document.getElementById('targetFreq').value = String(parseFloat((searchFreqMhz * 1000).toFixed(2)));
+            setTargetFreqKHz(searchFreqMhz * 1000);
         }
         const insVal = (Number.isFinite(d_ins) && d_ins > d + 1e-6) ? d_ins : (d * 1.12);
         const stVal = Math.max(1, Math.min(50, Math.round(strands || 1)));
@@ -6069,7 +6184,8 @@ function normalizeSnapshot(raw, fallbackName) {
     if (!Number.isFinite(results.D_mm) && Number.isFinite(D_in) && D_in > 0) results.D_mm = D_in;
     if (!Number.isFinite(results.turns) && Number.isFinite(D_in) && D_in > 0 && Number.isFinite(d_in) && d_in > 0) {
         const mTurns = toFiniteNum(inputs.manualTurns);
-        const tFreq = toFiniteNum(inputs.targetFreq);
+        const tFreqRaw = toFiniteNum(inputs.targetFreq);
+        const tFreq = (Number.isFinite(tFreqRaw) && inputs.targetFreqUnit === 'MHz') ? (tFreqRaw * 1000) : tFreqRaw;
         const tH = toFiniteNum(inputs.targetWindingH);
         const dInsIn = toFiniteNum(inputs.wireDiamIns);
         const dInsUse = (Number.isFinite(dInsIn) && dInsIn >= d_in) ? dInsIn : (d_in * 1.12);
@@ -6236,11 +6352,28 @@ function applySnapshot(snap) {
         const el = document.getElementById(id);
         if (el && snap.inputs[id] != null) el.value = String(snap.inputs[id]).replace(/,/g, '.');
     });
+    if (!snap.inputs.targetFreqUnit) {
+        const tu = document.getElementById('targetFreqUnit');
+        if (tu) tu.value = 'kHz';
+    }
+    if (!snap.inputs.searchFreqUnit && snap.inputs.searchFreq != null) {
+        const su = document.getElementById('searchFreqUnit');
+        const sf = document.getElementById('searchFreq');
+        const oldMHz = parseFloat(String(snap.inputs.searchFreq).replace(/,/g, '.'));
+        if (su) su.value = 'kHz';
+        if (sf && Number.isFinite(oldMHz) && oldMHz > 0) {
+            sf.value = formatFreqNum(oldMHz * 1000, 3);
+        }
+    }
     if (snap.inputs.searchWindingMode === 'pitch') {
         document.getElementById('searchWindingMode').value = 'exact';
         const gap = parseFloat(String(snap.inputs.searchWirePitch || 0.1).replace(',', '.'));
         document.getElementById('searchPitchExact').value = isFinite(gap) ? +(0.15 * 1.12 + gap).toFixed(3) : 0.30;
     }
+    _lastTargetFreqUnit = getTargetFreqUnit();
+    _lastSearchFreqUnit = getSearchFreqUnit();
+    syncFreqInputAttrs('targetFreq', _lastTargetFreqUnit, false);
+    syncFreqInputAttrs('searchFreq', _lastSearchFreqUnit, true);
     dataSource = ['manual', 'search', 'snapshot'].includes(snap._meta?.source) ? snap._meta.source : 'manual';
     updateSourceBadge();
     toggleCalcMode(); togglePitchInput(); toggleStrandLayout(); toggleTopInputs(); toggleConeInputs(); toggleSearchTopInputs(); toggleSearchParamInputs(); updateSearchSpeedLabel(); isLoading = false;
@@ -9061,7 +9194,7 @@ function guideWantAction(action) {
         showToast('Включён режим «Задать витки вручную» — введите D, провод и N витков', 'success');
     } else if (action === 'search') {
         const fKhz = Math.max(50, safeNum('guideFreqKhz', 600));
-        document.getElementById('searchFreq').value = (fKhz / 1000).toFixed(3).replace(/\.?0+$/, '');
+        setSearchFreqMHz(fKhz / 1000);
         const fp = document.getElementById('guideFramePreset')?.value || 'auto';
         if (fp === 'custom') document.getElementById('searchD').value = String(Math.max(10, safeNum('guideCustomFrameMm', 50)));
         else if (fp !== 'auto') document.getElementById('searchD').value = fp;
@@ -9374,7 +9507,7 @@ function applyGuideVariant(idx, targetMode) {
     const groundCm = Math.max(0, safeNum('guideGroundCm', 50));
 
     if (targetMode === 'search') {
-        document.getElementById('searchFreq').value = (v.fLc_kHz / 1000).toFixed(3).replace(/\.?0+$/, '');
+        setSearchFreqMHz(v.fLc_kHz / 1000);
         document.getElementById('searchD').value = `${Math.max(10, v.D - 10)}-${v.D + 15}`;
         document.getElementById('searchd').value = `${Math.max(0.09, v.d_ins - 0.05).toFixed(2)}-${(v.d_ins + 0.08).toFixed(2)}`;
         document.getElementById('searchGround').value = String(groundCm);
@@ -9393,7 +9526,7 @@ function applyGuideVariant(idx, targetMode) {
     try {
         document.getElementById('calcMode').value = 'byTurns';
         document.getElementById('manualTurns').value = String(v.N);
-        document.getElementById('targetFreq').value = String(Math.round(v.fLc_kHz));
+        setTargetFreqKHz(Math.round(v.fLc_kHz));
         document.getElementById('coilShape').value = 'cylinder';
         toggleConeInputs();
         document.getElementById('frameDiam').value = String(v.D);
@@ -13892,7 +14025,7 @@ function applyAiParamsCore(params) {
             setVal('calcMode', 'byFreq');
         }
         if (params.targetFreq != null) {
-            setVal('targetFreq', params.targetFreq);
+            setTargetFreqKHz(params.targetFreq);
             applied.push(`f=${params.targetFreq} кГц`);
         }
         if (params.coilShape === 'cone' && params.coneTopDiam != null && params.frameDiam != null) {
@@ -14048,8 +14181,8 @@ function applyParamsToSearchCore(params) {
         if (rawFreqKhz != null) {
             let fMhz = rawFreqKhz / 1000;
             if (fMhz < 0.1) { fMhz = 0.1; freqClamped = true; }
-            setVal('searchFreq', fmtTrim(fMhz, 3));
-            applied.push(`${fmtTrim(fMhz, 3)} МГц`);
+            setSearchFreqMHz(fMhz);
+            applied.push(formatSearchFreqLabel(fMhz));
         }
 
         if (params.vf != null) {
@@ -14217,7 +14350,7 @@ function sendManualCalcToSearch() {
         const topType = document.getElementById('topType')?.value || 'none';
         const wMode = document.getElementById('windingMode')?.value || 'close';
         const params = {
-            targetFreq: (lc.fLc && lc.fLc > 0) ? lc.fLc : safeNum('targetFreq', 1000),
+            targetFreq: (lc.fLc && lc.fLc > 0) ? lc.fLc : getTargetFreqKHz(),
             frameDiam: safeNum('frameDiam', lc.D || 50),
             wireDiam: safeNum('wireDiam', lc.d_copper || 0.22),
             wireDiamIns: safeNum('wireDiamIns', lc.d_ins || 0.25),

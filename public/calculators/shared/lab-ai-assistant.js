@@ -136,7 +136,9 @@
         if (/помер|измер|замер|узнать.*уравн|понять.*уравн|как.*провер|провер.*резон|уже уравн|найти резон|поймать резон|как.*узнат|как.*понят|nanovna|нановна|осциллограф|генератор|\blcr\b/i.test(ql)) {
           const fLower = (c.f || '').toLowerCase();
           const fNum = num(c.f);
-          const isMHz = /мгц|mhz/i.test(fLower) || (fNum !== null && /кгц|khz/i.test(fLower) && fNum >= 1000);
+          const isMHz = /мгц|mhz/i.test(fLower)
+            || (fNum !== null && /кгц|khz/i.test(fLower) && fNum >= 1000)
+            || (fNum !== null && !/кгц|khz|мгц|mhz/i.test(fLower) && /гц|hz/i.test(fLower) && fNum >= 1e6);
           const lines = [
             '**Как понять, что `X_L = X_C` (уравнено), и чем померить:**',
             '• Калькулятор считает только по формулам. В реальности равенство `X_L = X_C` видят **по факту попадания в резонанс** на нужной частоте: в этой точке они уже уравнены.',
@@ -157,7 +159,15 @@
           return lines.join('\n');
         }
         if (/параллельн|последовательн|что.*ещ[её].*уравн|ещ[её].*выравн|согласован.*нагрузк|эквивалентн.*сопрот|r_экв|проводимост.*b|b_l|b_c|энерги.*(?:l|c)/i.test(ql)) {
-          const z0Val = num(c.Z0);
+          const parseOhm = (s) => {
+            const raw = String(s || '').toLowerCase();
+            const v = num(raw);
+            if (v === null) return null;
+            if (/мом|mω|mohm/i.test(raw)) return v * 1e6;
+            if (/ком|kω|kohm/i.test(raw)) return v * 1e3;
+            return v;
+          };
+          const z0Val = parseOhm(c.Z0);
           const qVal = num(c.Q);
           const rEq = (z0Val !== null && qVal !== null && z0Val > 0 && qVal > 0) ? (z0Val * qVal) : null;
           const fmtOhm = (v) => v >= 1e6 ? `${(v / 1e6).toFixed(2)} МОм` : v >= 1e3 ? `${(v / 1e3).toFixed(2)} кОм` : `${v.toFixed(1)} Ом`;
