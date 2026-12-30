@@ -127,18 +127,30 @@ jobs:
           package {pkg};
 
           import android.Manifest;
+          import android.app.Activity;
+          import android.content.ActivityNotFoundException;
+          import android.content.Intent;
           import android.content.pm.PackageManager;
           import android.os.Bundle;
+          import android.speech.RecognizerIntent;
+          import android.webkit.JavascriptInterface;
           import android.webkit.PermissionRequest;
+          import android.webkit.WebView;
           import androidx.annotation.NonNull;
           import androidx.core.app.ActivityCompat;
           import androidx.core.content.ContextCompat;
           import com.getcapacitor.BridgeActivity;
           import com.getcapacitor.BridgeWebChromeClient;
+          import java.util.ArrayList;
+          import java.util.regex.Pattern;
+          import org.json.JSONObject;
 
           public class MainActivity extends BridgeActivity {{
               private static final int REQ_RECORD_AUDIO = 1001;
+              private static final int REQ_NATIVE_VOICE = 4201;
+              private static final Pattern SAFE_REQ_ID = Pattern.compile("^[a-zA-Z0-9_-]{{1,64}}$");
               private PermissionRequest pendingAudioRequest = null;
+              private String pendingVoiceReqId = null;
 
               @Override
               public void onCreate(Bundle savedInstanceState) {{
@@ -150,7 +162,9 @@ jobs:
                   if (this.bridge == null || this.bridge.getWebView() == null) {{
                       return;
                   }}
-                  this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {{
+                  final WebView webView = this.bridge.getWebView();
+                  webView.addJavascriptInterface(new NativeVoiceBridge(), "TeslaNativeVoice");
+                  webView.setWebChromeClient(new BridgeWebChromeClient(this.bridge) {{
                       @Override
                       public void onPermissionRequest(final PermissionRequest request) {{
                           runOnUiThread(() -> {{
@@ -199,6 +213,86 @@ jobs:
                   }});
               }}
 
+              private void deliverNativeVoiceResult(final String reqId, final String text, final String errorMsg) {{
+                  if (reqId == null || this.bridge == null || this.bridge.getWebView() == null) {{
+                      return;
+                  }}
+                  final String js = "if (window.__teslaNativeVoiceCallback) window.__teslaNativeVoiceCallback("
+                      + JSONObject.quote(reqId) + ","
+                      + JSONObject.quote(text == null ? "" : text) + ","
+                      + JSONObject.quote(errorMsg == null ? "" : errorMsg) + ");";
+                  runOnUiThread(() -> {{
+                      try {{
+                          if (this.bridge != null && this.bridge.getWebView() != null) {{
+                              this.bridge.getWebView().evaluateJavascript(js, null);
+                          }}
+                      }} catch (Exception ignored) {{}}
+                  }});
+              }}
+
+              private class NativeVoiceBridge {{
+                  @JavascriptInterface
+                  public boolean isAvailable() {{
+                      try {{
+                          Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                          return intent.resolveActivity(getPackageManager()) != null;
+                      }} catch (Exception e) {{
+                          return false;
+                      }}
+                  }}
+
+                  @JavascriptInterface
+                  public void startListening(final String reqId) {{
+                      if (reqId == null || !SAFE_REQ_ID.matcher(reqId).matches()) {{
+                          return;
+                      }}
+                      runOnUiThread(() -> {{
+                          if (pendingVoiceReqId != null) {{
+                              deliverNativeVoiceResult(pendingVoiceReqId, "", "cancelled");
+                              pendingVoiceReqId = null;
+                          }}
+                          try {{
+                              Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                              intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                              intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU");
+                              intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU");
+                              intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Говорите вопрос…");
+                              pendingVoiceReqId = reqId;
+                              startActivityForResult(intent, REQ_NATIVE_VOICE);
+                          }} catch (ActivityNotFoundException e) {{
+                              pendingVoiceReqId = null;
+                              deliverNativeVoiceResult(reqId, "", "На устройстве не найдена служба распознавания речи (Google Speech Services)");
+                          }} catch (Exception e) {{
+                              pendingVoiceReqId = null;
+                              deliverNativeVoiceResult(reqId, "", "Не удалось открыть голосовой ввод Android");
+                          }}
+                      }});
+                  }}
+              }}
+
+              @Override
+              protected void onActivityResult(int requestCode, int resultCode, Intent data) {{
+                  if (requestCode == REQ_NATIVE_VOICE) {{
+                      final String reqId = pendingVoiceReqId;
+                      pendingVoiceReqId = null;
+                      if (resultCode == Activity.RESULT_OK && data != null) {{
+                          ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                          String spoken = (results != null && !results.isEmpty() && results.get(0) != null)
+                              ? results.get(0).trim()
+                              : "";
+                          if (!spoken.isEmpty()) {{
+                              deliverNativeVoiceResult(reqId, spoken, "");
+                          }} else {{
+                              deliverNativeVoiceResult(reqId, "", "Речь не распознана");
+                          }}
+                      }} else {{
+                          deliverNativeVoiceResult(reqId, "", "cancelled");
+                      }}
+                      return;
+                  }}
+                  super.onActivityResult(requestCode, resultCode, data);
+              }}
+
               @Override
               public void onRequestPermissionsResult(
                   int requestCode,
@@ -230,6 +324,7 @@ jobs:
                       }} catch (Exception ignored) {{}}
                       pendingAudioRequest = null;
                   }}
+                  pendingVoiceReqId = null;
                   super.onDestroy();
               }}
           }}

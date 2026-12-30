@@ -33,6 +33,22 @@ function isNativeCapacitorApp(): boolean {
   }
 }
 
+interface TeslaNativeVoiceInterface {
+  isAvailable?: () => boolean;
+  startListening?: (reqId: string) => void;
+}
+
+function getNativeAndroidVoice(): TeslaNativeVoiceInterface | null {
+  try {
+    const bridge = (window as unknown as { TeslaNativeVoice?: TeslaNativeVoiceInterface }).TeslaNativeVoice;
+    if (!bridge || typeof bridge.startListening !== 'function') return null;
+    if (typeof bridge.isAvailable === 'function' && !bridge.isAvailable()) return null;
+    return bridge;
+  } catch {
+    return null;
+  }
+}
+
 function normalizeApiBaseUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
@@ -383,7 +399,14 @@ const SORT_OPTIONS: { id: SortMode; label: string; title: string }[] = [
 ];
 
 interface BridgeRequestMessage {
-  type: 'TESLA_AI_BRIDGE_PING' | 'TESLA_AI_FETCH' | 'TESLA_AI_STREAM' | 'TESLA_AI_ABORT' | 'COIL_SWITCH_MODULE' | 'COIL_OPEN_WIKI';
+  type:
+    | 'TESLA_AI_BRIDGE_PING'
+    | 'TESLA_AI_FETCH'
+    | 'TESLA_AI_STREAM'
+    | 'TESLA_AI_ABORT'
+    | 'TESLA_NATIVE_VOICE_START'
+    | 'COIL_SWITCH_MODULE'
+    | 'COIL_OPEN_WIKI';
   id?: string;
   url?: string;
   method?: string;
@@ -734,11 +757,27 @@ export default function App() {
 
   useEffect(() => {
     const controllers = new Map<string, AbortController>();
+    const voiceWaiters = new Map<string, Window>();
 
     const postToSource = (sourceWin: Window | null, payload: Record<string, unknown>) => {
       if (sourceWin) {
         sourceWin.postMessage(payload, window.location.origin);
       }
+    };
+
+    const w = window as unknown as {
+      __teslaNativeVoiceCallback?: (reqId: string, text: string, error: string) => void;
+    };
+    w.__teslaNativeVoiceCallback = (reqId: string, text: string, error: string) => {
+      const target = voiceWaiters.get(reqId);
+      if (!target) return;
+      voiceWaiters.delete(reqId);
+      postToSource(target, {
+        type: 'TESLA_NATIVE_VOICE_RESULT',
+        id: reqId,
+        text: typeof text === 'string' ? text : '',
+        error: typeof error === 'string' ? error : '',
+      });
     };
 
     const handleMessage = async (event: MessageEvent) => {
@@ -782,7 +821,30 @@ export default function App() {
       const replyTarget = event.source as Window;
 
       if (msg.type === 'TESLA_AI_BRIDGE_PING') {
-        postToSource(replyTarget, { type: 'TESLA_AI_BRIDGE_PONG', id: msg.id });
+        postToSource(replyTarget, {
+          type: 'TESLA_AI_BRIDGE_PONG',
+          id: msg.id,
+          hasNativeVoice: Boolean(getNativeAndroidVoice()),
+          isNativeApk: isNativeCapacitorApp(),
+        });
+        return;
+      }
+
+      if (msg.type === 'TESLA_NATIVE_VOICE_START') {
+        const reqId = typeof msg.id === 'string' ? msg.id : '';
+        if (!reqId || !/^[a-zA-Z0-9_-]{1,64}$/.test(reqId)) return;
+        const nativeVoice = getNativeAndroidVoice();
+        if (!nativeVoice || typeof nativeVoice.startListening !== 'function') {
+          postToSource(replyTarget, {
+            type: 'TESLA_NATIVE_VOICE_RESULT',
+            id: reqId,
+            text: '',
+            error: 'Нативный голосовой ввод Android недоступен',
+          });
+          return;
+        }
+        voiceWaiters.set(reqId, replyTarget);
+        nativeVoice.startListening(reqId);
         return;
       }
 
@@ -886,6 +948,8 @@ export default function App() {
     window.addEventListener('message', handleMessage);
     return () => {
       window.removeEventListener('message', handleMessage);
+      delete w.__teslaNativeVoiceCallback;
+      voiceWaiters.clear();
       controllers.forEach((ctrl) => ctrl.abort());
       controllers.clear();
     };

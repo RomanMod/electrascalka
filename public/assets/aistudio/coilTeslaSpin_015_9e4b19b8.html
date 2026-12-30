@@ -4389,6 +4389,8 @@
     let flatAiCounter = 0;
     let flatAiActiveReq = null;
     let flatAiBridgeReady = null;
+    let flatAiHasNativeVoice = false;
+    let flatAiServerConfigured = false;
     let flatAiBridgeAttached = false;
     let flatAiStatusCheckedOnce = false;
 
@@ -4759,7 +4761,12 @@
             if (data.type === 'TESLA_AI_BRIDGE_PONG') {
                 flatAiPending.delete(data.id);
                 clearTimeout(entry.timer);
+                flatAiHasNativeVoice = Boolean(data.hasNativeVoice);
                 entry.resolve(true);
+            } else if (data.type === 'TESLA_NATIVE_VOICE_RESULT') {
+                flatAiPending.delete(data.id);
+                clearTimeout(entry.timer);
+                entry.resolve({ text: data.text || '', error: data.error || '' });
             } else if (data.type === 'TESLA_AI_FETCH_RESULT') {
                 flatAiPending.delete(data.id);
                 clearTimeout(entry.timer);
@@ -4844,6 +4851,7 @@
             }
             const data = JSON.parse(res.text || '{}');
             flatAiState._staticNoApi = false;
+            flatAiServerConfigured = Boolean(data.configured);
             if (data.configured) {
                 setFlatAiStatus('ok', `Онлайн · ${data.model || 'Gemini'}`);
             } else {
@@ -5019,6 +5027,28 @@
     async function toggleFlatAiVoiceInput() {
         if (flatAiState.enabled === false || flatVoiceBusy) return;
         if (flatVoiceMode) { stopFlatAiVoiceInput(false); return; }
+        await ensureFlatAiBridge();
+        if (flatAiHasNativeVoice && (flatAiState.mode === 'offline' || flatAiState._staticNoApi || !flatAiServerConfigured)) {
+            const id = `fvoice_${Date.now()}_${++flatAiCounter}`;
+            const res = await new Promise((resolve, reject) => {
+                const timer = setTimeout(() => { flatAiPending.delete(id); resolve({ text: '', error: 'cancelled' }); }, 65000);
+                flatAiPending.set(id, { timer, resolve, reject });
+                window.parent.postMessage({ type: 'TESLA_NATIVE_VOICE_START', id }, location.origin);
+            });
+            const spoken = String(res?.text || '').trim();
+            if (spoken) {
+                const inp = document.getElementById('flatAiInput');
+                if (inp) {
+                    const cur = (inp.value || '').trim();
+                    inp.value = cur ? `${cur} ${spoken}` : spoken;
+                    inp.focus();
+                }
+                setFlatAiStatus('ok', 'Текст распознан — проверьте и отправьте');
+            } else if (res?.error && res.error !== 'cancelled') {
+                setFlatAiStatus('warn', res.error);
+            }
+            return;
+        }
         const canServer = location.protocol !== 'file:' && !flatAiState._staticNoApi && flatAiState.mode !== 'offline' && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== 'undefined';
         if (!canServer) {
             if (window.SpeechRecognition || window.webkitSpeechRecognition) startFlatSpeechFallback();
@@ -5195,7 +5225,16 @@
                 });
                 if (brRes && typeof brRes.text === 'string' && (/^\s*</.test(brRes.text) || (brRes.contentType && brRes.contentType.includes('text/html')))) {
                     flatAiState._staticNoApi = true;
-                    streamError = 'В автономном APK нет встроенного сервера ИИ. Переключитесь на 🔌 Оффлайн-помощник или укажите «Сервер ИИ» на главной странице.';
+                    flatAiState.mode = 'offline';
+                    saveFlatAiState();
+                    syncFlatAiButtons();
+                    const note = 'ℹ️ *В автономном APK нет сервера Онлайн-ИИ — переключил на локальный разбор (для Gemini укажите «Сервер ИИ» на главной странице).*';
+                    flatAiState.history.push({ role: 'model', text: note + '\n\n' + buildOfflineFlatAnalysis(question), source: 'offline', calcSource: 'calculator' });
+                    setFlatAiStatus('warn', 'Авто-офлайн (APK): локальный разбор без сети');
+                    saveFlatAiState();
+                    renderFlatAiChat();
+                    flatAiActiveReq = null;
+                    return;
                 }
             } else {
                 const ctrl = typeof AbortController === 'function' ? new AbortController() : null;

@@ -10486,6 +10486,8 @@ function onOpenAiTab() {
 
 // ==================== МОСТ К РОДИТЕЛЬСКОМУ ОКНУ + НАДЁЖНЫЕ ТАЙМАУТЫ ====================
 let aiBridgeReady = null; // null = unknown, true = parent React bridge active, false = direct fetch
+let aiHasNativeVoice = false;
+let aiIsNativeApk = false;
 let aiBridgeCounter = 0;
 const aiBridgePending = new Map();
 let aiBridgeListenerAttached = false;
@@ -10520,7 +10522,13 @@ function attachAiBridgeListener() {
         if (data.type === 'TESLA_AI_BRIDGE_PONG') {
             aiBridgePending.delete(data.id);
             clearTimeout(entry.timer);
+            aiHasNativeVoice = Boolean(data.hasNativeVoice);
+            aiIsNativeApk = Boolean(data.isNativeApk);
             entry.resolve(true);
+        } else if (data.type === 'TESLA_NATIVE_VOICE_RESULT') {
+            aiBridgePending.delete(data.id);
+            clearTimeout(entry.timer);
+            entry.resolve({ text: data.text || '', error: data.error || '' });
         } else if (data.type === 'TESLA_AI_STREAM_LINE') {
             if (entry.onLine) entry.onLine(data.line);
         } else if (data.type === 'TESLA_AI_STREAM_END') {
@@ -15183,6 +15191,30 @@ async function startMediaRecorderDictation() {
         showToast('❌ Ошибка старта записи: ' + (err?.message || err), 'error');
     }
 }
+async function startNativeAndroidVoiceDictation() {
+    attachAiBridgeListener();
+    const id = 'voice_' + (++aiBridgeCounter);
+    try {
+        const res = await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+                aiBridgePending.delete(id);
+                resolve({ text: '', error: 'cancelled' });
+            }, 65000);
+            aiBridgePending.set(id, { resolve, reject, timer });
+            window.parent.postMessage({ type: 'TESLA_NATIVE_VOICE_START', id }, location.origin);
+        });
+        const spoken = String(res && res.text ? res.text : '').trim();
+        const errMsg = String(res && res.error ? res.error : '').trim();
+        if (spoken) {
+            appendDictatedTextToAiInput(spoken);
+            showToast('✅ Текст распознан — можно додиктовать или нажать «🚀 Спросить»', 'success', 2800);
+        } else if (errMsg && errMsg !== 'cancelled') {
+            showToast('🎤 ' + errMsg, 'warning', 4500);
+        }
+    } catch (e) {
+        showToast('🎤 Не удалось запустить голосовой ввод Android', 'error', 4200);
+    }
+}
 async function toggleAiVoiceInput() {
     if (aiVoiceState.mode === 'transcribing') return;
     if (aiVoiceState.mode === 'recording') {
@@ -15204,8 +15236,14 @@ async function toggleAiVoiceInput() {
         }
         return;
     }
-    const hasSpeechRec = Boolean(getSpeechRecognitionCtor());
+    await detectParentAiBridge();
     const serverKnownMissing = Boolean(aiServerStatus && aiServerStatus.isStaticNoApi);
+    const serverReady = Boolean(aiServerStatus && aiServerStatus.configured === true);
+    if (aiHasNativeVoice && (aiState.mode === 'offline' || serverKnownMissing || !serverReady)) {
+        await startNativeAndroidVoiceDictation();
+        return;
+    }
+    const hasSpeechRec = Boolean(getSpeechRecognitionCtor());
     const canUseServerTranscribe = !isFileProto && !serverKnownMissing && aiState.mode !== 'offline' && typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== 'undefined';
 
     if (canUseServerTranscribe) {
@@ -15445,14 +15483,42 @@ async function sendAiMessage(presetText, opts) {
             } else {
                 const looksLikeHtml = /^\s*</.test(result.text || '') || (result.contentType && result.contentType.includes('text/html'));
                 const parsed = looksLikeHtml ? {} : (() => { try { return JSON.parse(result.text || '{}'); } catch (e) { return {}; } })();
+                if (looksLikeHtml) {
+                    aiServerStatus = { checking: false, isStaticNoApi: true, error: 'В автономном APK нет сервера ИИ — переключено на 🔌 Оффлайн' };
+                    aiState.mode = 'offline';
+                    saveAiModuleState();
+                    syncAiUiState();
+                    updateAiConnBanner();
+                    const note = 'ℹ️ *В автономном APK нет сервера Онлайн-ИИ — переключил на локальный расчёт по формулам (для Gemini укажите «Сервер ИИ» на главной странице).*';
+                    const rawOfflineReply = note + '\n\n' + runOfflineCoilAssistant(question, coilContext);
+                    const offParsed = getMergedAiCalcParams(rawOfflineReply, false);
+                    const offBadge = '🔌 Авто-офлайн (APK)';
+                    const savedId = registerAiSavedMessage({
+                        question,
+                        userBubbleText,
+                        rawReply: rawOfflineReply,
+                        displayReply: offParsed.displayText,
+                        badge: offBadge,
+                        calcParams: offParsed.calcParams,
+                        calcVariants: offParsed.calcVariants,
+                        wireModeAtAsk,
+                        calcSource: 'calculator',
+                        isOnline: false,
+                        historyBeforeAsk
+                    });
+                    const assistantMsgEl = appendAiMessage({
+                        role: 'assistant',
+                        badge: offBadge,
+                        text: offParsed.displayText,
+                        savedMsgId: savedId
+                    });
+                    attachAiPairSelection(savedId, userMsgEl, assistantMsgEl);
+                    aiChatHistory.push({ role: 'user', text: question }, { role: 'model', text: offParsed.displayText });
+                    if (aiChatHistory.length > 16) aiChatHistory = aiChatHistory.slice(-16);
+                    return;
+                }
                 if (!result.ok || !parsed.reply) {
-                    const msg = parsed.error || (looksLikeHtml
-                        ? `В автономном APK нет встроенного сервера ИИ (получен HTML, HTTP ${result.status}). Переключитесь на 🔌 Оффлайн-помощник или укажите «Сервер ИИ» на главной странице.`
-                        : `Ошибка сервера ИИ (HTTP ${result.status}).`);
-                    if (looksLikeHtml) {
-                        aiServerStatus = { checking: false, isStaticNoApi: true, error: 'В автономном APK нет сервера ИИ — доступен 🔌 Оффлайн' };
-                        updateAiConnBanner();
-                    }
+                    const msg = parsed.error || `Ошибка сервера ИИ (HTTP ${result.status}).`;
                     throw Object.assign(new Error(msg), { isServerMsg: true });
                 }
                 accumulatedReply = parsed.reply;

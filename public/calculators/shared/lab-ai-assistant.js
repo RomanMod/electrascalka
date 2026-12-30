@@ -656,6 +656,8 @@
 
   // --- Bridge / Online Transport ---
   let bridgeReady = null;
+  let hasNativeVoice = false;
+  let serverConfigured = false;
   let bridgeAttached = false;
   let reqSeq = 0;
   const pending = new Map();
@@ -683,7 +685,12 @@
       if (msg.type === 'TESLA_AI_BRIDGE_PONG') {
         clearTimeout(entry.timer);
         pending.delete(msg.id);
+        hasNativeVoice = Boolean(msg.hasNativeVoice);
         entry.resolve(true);
+      } else if (msg.type === 'TESLA_NATIVE_VOICE_RESULT') {
+        clearTimeout(entry.timer);
+        pending.delete(msg.id);
+        entry.resolve({ text: msg.text || '', error: msg.error || '' });
       } else if (msg.type === 'TESLA_AI_FETCH_RESULT') {
         clearTimeout(entry.timer);
         pending.delete(msg.id);
@@ -1640,6 +1647,7 @@
       } else {
         serverKnownMissing = false;
         const data = JSON.parse(res.text || '{}');
+        serverConfigured = Boolean(data.configured);
         customStatusText = data.configured ? `Онлайн · ${data.model || 'Gemini'}` : 'Сервер онлайн, ключ не задан — доступен Офлайн';
       }
     } catch {
@@ -1739,7 +1747,21 @@
         });
         if (brRes && typeof brRes.text === 'string' && (/^\s*</.test(brRes.text) || (brRes.contentType && brRes.contentType.includes('text/html')))) {
           serverKnownMissing = true;
-          streamErr = 'В автономном APK нет встроенного сервера ИИ. Переключитесь на 🔌 Офлайн или укажите «Сервер ИИ» на главной странице.';
+          activeReq = null;
+          state.mode = 'offline';
+          persistState();
+          syncUi();
+          const note = 'ℹ️ *В автономном APK нет сервера Онлайн-ИИ — переключил на локальный разбор (для Gemini укажите «Сервер ИИ» на главной странице).*';
+          const replyText = isAboutQuestion(question)
+            ? `**${spec.title}**\n\n${spec.about}\n\nСейчас в расчёте: \`${spec.summary(ctx)}\`.`
+            : spec.offline(question, ctx);
+          state.history.push({ role: 'model', text: `${note}\n\n${replyText}`, source: 'offline', calcSource: 'calculator' });
+          persistState();
+          syncSendingUi(false);
+          customStatusText = 'Авто-офлайн (APK): локальный разбор';
+          updateStatusBar();
+          renderChat();
+          return;
         }
       } else {
         const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -1952,6 +1974,25 @@
     if (!state.enabled || voiceTranscribing) return;
     if (voiceModeActive) {
       stopVoiceInput(false);
+      return;
+    }
+    await ensureBridge();
+    if (hasNativeVoice && (state.mode === 'offline' || serverKnownMissing || !serverConfigured)) {
+      const id = `lvoice_${Date.now()}_${++reqSeq}`;
+      const res = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { pending.delete(id); resolve({ text: '', error: 'cancelled' }); }, 65000);
+        pending.set(id, { timer, resolve, reject });
+        window.parent.postMessage({ type: 'TESLA_NATIVE_VOICE_START', id }, location.origin);
+      });
+      const spoken = String((res && res.text) || '').trim();
+      if (spoken) {
+        const cur = (textarea.value || '').trim();
+        textarea.value = cur ? `${cur} ${spoken}` : spoken;
+        textarea.focus();
+        setVoiceStatus('Текст распознан — проверьте и отправьте');
+      } else if (res && res.error && res.error !== 'cancelled') {
+        setVoiceStatus(res.error);
+      }
       return;
     }
     const canServerTranscribe =
