@@ -10684,11 +10684,12 @@ async function refreshAiServerStatus() {
             updateAiConnBanner();
             return;
         }
-        const looksLikeHtml = /^\s*</.test(res.text || '') || (res.contentType && !res.contentType.includes('application/json'));
+        const looksLikeHtml = /^\s*</.test(res.text || '') || (res.contentType && res.contentType.includes('text/html'));
         if (looksLikeHtml) {
             aiServerStatus = {
                 checking: false,
-                error: 'Сервер ИИ недоступен (вернул HTML вместо API)'
+                isStaticNoApi: true,
+                error: 'В автономном APK нет сервера ИИ — переключитесь на 🔌 Оффлайн (или укажите «Сервер ИИ» на главной)'
             };
             updateAiConnBanner();
             return;
@@ -15058,7 +15059,14 @@ async function startMediaRecorderDictation() {
     } catch (err) {
         const name = err?.name || '';
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-            showToast('🎤 Доступ к микрофону запрещён — разрешите его в настройках сайта/браузера', 'error', 4800);
+            const isAndroidUa = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
+            showToast(
+                isAndroidUa
+                    ? '🎤 Доступ к микрофону запрещён — разрешите его в запросе Android или в Настройки → Приложения → Калькулятор Теслы → Разрешения → Микрофон'
+                    : '🎤 Доступ к микрофону запрещён — разрешите его в настройках сайта/браузера',
+                'error',
+                5600
+            );
         } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
             showToast('🎤 Микрофон не найден — проверьте подключение устройства', 'error', 4200);
         } else {
@@ -15138,8 +15146,13 @@ async function startMediaRecorderDictation() {
                 body: JSON.stringify({ audioBase64, mimeType: actualMime }),
                 timeoutMs: 28000
             });
+            const rawText = rawRes.text || '';
+            const looksLikeHtml = /^\s*</.test(rawText) || (rawRes.contentType && rawRes.contentType.includes('text/html'));
+            if (looksLikeHtml) {
+                throw new Error('В автономном APK нет сервера распознавания речи — укажите «Сервер ИИ» на главной или диктуйте через микрофон клавиатуры Android');
+            }
             let data = {};
-            try { data = JSON.parse(rawRes.text || '{}'); } catch (_) {}
+            try { data = JSON.parse(rawText || '{}'); } catch (_) {}
             if (!rawRes.ok) {
                 throw new Error(data.error || `Ошибка сервера (${rawRes.status})`);
             }
@@ -15192,7 +15205,8 @@ async function toggleAiVoiceInput() {
         return;
     }
     const hasSpeechRec = Boolean(getSpeechRecognitionCtor());
-    const canUseServerTranscribe = !isFileProto && aiState.mode !== 'offline' && typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== 'undefined';
+    const serverKnownMissing = Boolean(aiServerStatus && aiServerStatus.isStaticNoApi);
+    const canUseServerTranscribe = !isFileProto && !serverKnownMissing && aiState.mode !== 'offline' && typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== 'undefined';
 
     if (canUseServerTranscribe) {
         await startMediaRecorderDictation();
@@ -15202,9 +15216,12 @@ async function toggleAiVoiceInput() {
         startBrowserSpeechDictation();
         return;
     }
-    if (isFileProto) {
+    const isAndroidUa = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
+    if (isAndroidUa) {
+        showToast('🎤 В автономном Android APK используйте микрофон на клавиатуре телефона (Gboard / Samsung) прямо в поле ввода', 'warning', 5600);
+    } else if (isFileProto) {
         showToast('🎤 В локальном файле Firefox нет встроенной диктовки — откройте веб-версию (Онлайн-ИИ) или Chrome/Edge', 'warning', 5200);
-    } else if (aiState.mode === 'offline') {
+    } else if (aiState.mode === 'offline' || serverKnownMissing) {
         showToast('🎤 В оффлайн-режиме Firefox не поддерживает диктовку — переключитесь на «🌐 Онлайн-ИИ» или используйте Chrome/Edge', 'warning', 5200);
     } else {
         showToast('🎤 Этот браузер не поддерживает запись/диктовку с микрофона', 'warning', 4200);
@@ -15426,12 +15443,16 @@ async function sendAiMessage(presetText, opts) {
                 if (Number.isFinite(Number(fbData.toolCallsCount))) finalToolCallsCount = Number(fbData.toolCallsCount);
                 streamDone = true;
             } else {
-                const looksLikeHtml = /^\s*</.test(result.text || '');
+                const looksLikeHtml = /^\s*</.test(result.text || '') || (result.contentType && result.contentType.includes('text/html'));
                 const parsed = looksLikeHtml ? {} : (() => { try { return JSON.parse(result.text || '{}'); } catch (e) { return {}; } })();
                 if (!result.ok || !parsed.reply) {
                     const msg = parsed.error || (looksLikeHtml
-                        ? `Сервер вернул HTML вместо ответа ИИ (HTTP ${result.status}). Обновите страницу или выберите 🔌 Оффлайн-помощник.`
+                        ? `В автономном APK нет встроенного сервера ИИ (получен HTML, HTTP ${result.status}). Переключитесь на 🔌 Оффлайн-помощник или укажите «Сервер ИИ» на главной странице.`
                         : `Ошибка сервера ИИ (HTTP ${result.status}).`);
+                    if (looksLikeHtml) {
+                        aiServerStatus = { checking: false, isStaticNoApi: true, error: 'В автономном APK нет сервера ИИ — доступен 🔌 Оффлайн' };
+                        updateAiConnBanner();
+                    }
                     throw Object.assign(new Error(msg), { isServerMsg: true });
                 }
                 accumulatedReply = parsed.reply;

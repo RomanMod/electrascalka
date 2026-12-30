@@ -41,6 +41,7 @@ interface GlobalWikiModalProps {
   initialCalculatorFilter?: WikiCalculatorId | 'all';
   initialQuery?: string;
   initialArticleId?: string | null;
+  apiBaseUrl?: string;
   onOpenCalculator: (calculatorId: WikiCalculatorId) => void;
 }
 
@@ -96,6 +97,7 @@ export function GlobalWikiModal({
   initialCalculatorFilter = 'all',
   initialQuery = '',
   initialArticleId = null,
+  apiBaseUrl = '',
   onOpenCalculator,
 }: GlobalWikiModalProps) {
   const [searchQuery, setSearchQuery] = useState(initialQuery);
@@ -187,14 +189,27 @@ export function GlobalWikiModal({
           ? 'Общая база знаний (LC-контуры, катушки Теслы, ВЧ-измерения, резонаторы)'
           : WIKI_CALCULATOR_META.find((m) => m.id === calcFilter)?.label || '';
 
-      const res = await fetch('/api/wiki/search', {
+      const targetUrl = apiBaseUrl ? `${apiBaseUrl}/api/wiki/search` : '/api/wiki/search';
+      const res = await fetch(targetUrl, {
         method: 'POST',
+        credentials: apiBaseUrl ? 'omit' : 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: q, context: ctxLabel }),
         signal: ctrl.signal,
       });
 
-      const data = (await res.json()) as {
+      const contentType = res.headers.get('content-type') || '';
+      const rawText = await res.text();
+      const looksLikeHtml = contentType.includes('text/html') || /^\s*</.test(rawText);
+      if (looksLikeHtml) {
+        setWebError(
+          'В автономном APK нет встроенного сервера для внешнего поиска. Укажите адрес сервера на главной странице («Сервер ИИ») или используйте внутреннюю Вики — она работает без сети.'
+        );
+        setWebResult(null);
+        return;
+      }
+
+      const data = JSON.parse(rawText || '{}') as {
         answer?: string;
         sources?: WebSearchSource[];
         model?: string;

@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, BookOpen, GripVertical, LayoutGrid, List, RotateCcw } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, GripVertical, LayoutGrid, List, RotateCcw, Server, X } from 'lucide-react';
 import { GlobalWikiModal } from './wiki/GlobalWikiModal';
 import type { WikiCalculatorId } from './wiki/wikiData';
 import teslaCoilImg from './assets/images/tesla_coil_card_1798071688319.jpg';
@@ -22,6 +22,46 @@ import f1f2FourierImg from './assets/images/f1f2_fourier_card_1798209840009.jpg'
 const ALLOWED_API_PATHS = new Set(['/api/ai/status', '/api/ai/chat', '/api/ai/chat-stream', '/api/ai/transcribe', '/api/wiki/search']);
 const ACTIVE_MODULE_STORAGE_KEY = 'tesla_active_module_v1';
 const CATALOG_PREFS_STORAGE_KEY = 'tesla_catalog_prefs_v1';
+const API_BASE_URL_STORAGE_KEY = 'tesla_lab_api_base_url_v1';
+
+function isNativeCapacitorApp(): boolean {
+  try {
+    const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+    return Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+  } catch {
+    return false;
+  }
+}
+
+function normalizeApiBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    if (parsed.username || parsed.password) return '';
+    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+function loadApiBaseUrl(): string {
+  try {
+    return normalizeApiBaseUrl(window.localStorage.getItem(API_BASE_URL_STORAGE_KEY) || '');
+  } catch {
+    return '';
+  }
+}
+
+function saveApiBaseUrl(value: string): void {
+  try {
+    if (value) window.localStorage.setItem(API_BASE_URL_STORAGE_KEY, value);
+    else window.localStorage.removeItem(API_BASE_URL_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 type ViewMode = 'grid' | 'list';
 type SortMode = 'default' | 'frequent' | 'recent' | 'custom';
@@ -559,6 +599,13 @@ export default function App() {
   const [wikiFilter, setWikiFilter] = useState<WikiCalculatorId | 'all'>('all');
   const [wikiQuery, setWikiQuery] = useState('');
   const [wikiArticleId, setWikiArticleId] = useState<string | null>(null);
+  const [apiBaseUrl, setApiBaseUrl] = useState<string>(() => loadApiBaseUrl());
+  const [apiBaseDraft, setApiBaseDraft] = useState<string>(() => loadApiBaseUrl());
+  const [serverConfigOpen, setServerConfigOpen] = useState(false);
+  const [serverConfigError, setServerConfigError] = useState<string | null>(null);
+  const [staticNoApiDetected, setStaticNoApiDetected] = useState<boolean>(() => isNativeCapacitorApp());
+  const apiBaseUrlRef = useRef(apiBaseUrl);
+  apiBaseUrlRef.current = apiBaseUrl;
   const iframeRefs = useRef<Partial<Record<CalculatorModuleId, HTMLIFrameElement | null>>>({});
 
   const openWiki = (filter: WikiCalculatorId | 'all' = 'all', query = '', articleId: string | null = null) => {
@@ -753,6 +800,8 @@ export default function App() {
       const url = typeof msg.url === 'string' ? msg.url : '';
       if (!reqId || !ALLOWED_API_PATHS.has(url)) return;
 
+      const activeBase = apiBaseUrlRef.current;
+      const targetUrl = activeBase ? `${activeBase}${url}` : url;
       const timeoutMs = Math.min(55000, Math.max(2000, Number(msg.timeoutMs) || 10000));
       const ctrl = new AbortController();
       controllers.set(reqId, ctrl);
@@ -760,10 +809,10 @@ export default function App() {
 
       try {
         const res = await raceTimeout(
-          fetch(url, {
+          fetch(targetUrl, {
             method: msg.method === 'POST' ? 'POST' : 'GET',
             cache: 'no-store',
-            credentials: 'same-origin',
+            credentials: activeBase ? 'omit' : 'same-origin',
             headers: msg.method === 'POST' ? { 'Content-Type': 'application/json' } : undefined,
             body: msg.method === 'POST' && typeof msg.body === 'string' ? msg.body : undefined,
             signal: ctrl.signal,
@@ -773,6 +822,9 @@ export default function App() {
         );
 
         const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('text/html') && !activeBase) {
+          setStaticNoApiDetected(true);
+        }
 
         if (msg.type === 'TESLA_AI_STREAM' && res.ok && res.body && contentType.includes('ndjson')) {
           const reader = res.body.getReader();
@@ -867,6 +919,26 @@ export default function App() {
                 <BookOpen className="h-3.5 w-3.5" />
                 <span>Вики</span>
               </button>
+
+              {(staticNoApiDetected || apiBaseUrl) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setApiBaseDraft(apiBaseUrl);
+                    setServerConfigError(null);
+                    setServerConfigOpen(true);
+                  }}
+                  title="Адрес сервера для онлайн-ИИ и веб-поиска Вики в автономном APK"
+                  className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors duration-150 ${
+                    apiBaseUrl
+                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                      : 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                  }`}
+                >
+                  <Server className="h-3.5 w-3.5" />
+                  <span>{apiBaseUrl ? 'Сервер ИИ ✓' : 'Сервер ИИ'}</span>
+                </button>
+              )}
 
               {/* Sort selector */}
               <div
@@ -1269,8 +1341,100 @@ export default function App() {
         initialCalculatorFilter={wikiFilter}
         initialQuery={wikiQuery}
         initialArticleId={wikiArticleId}
+        apiBaseUrl={apiBaseUrl}
         onOpenCalculator={(calcId) => openModule(calcId)}
       />
+      {serverConfigOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          onClick={() => setServerConfigOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-slate-700/80 bg-[#0d1526] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                <Server className="h-4 w-4 text-sky-400" />
+                <span>Адрес сервера ИИ (для APK)</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setServerConfigOpen(false)}
+                className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                aria-label="Закрыть"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-3 text-xs leading-relaxed text-slate-300">
+              В автономном Android APK нет встроенного сервера с ключом Gemini. Офлайн-помощник и внутренняя Вики
+              работают без сети. Чтобы включить Онлайн-ИИ, голосовой ввод и веб-поиск Вики, укажите URL вашего
+              запущенного сервера (например, <code className="font-tech-mono text-sky-300">https://example.com</code>).
+            </p>
+            <input
+              type="url"
+              value={apiBaseDraft}
+              onChange={(e) => {
+                setApiBaseDraft(e.target.value);
+                setServerConfigError(null);
+              }}
+              placeholder="https://ваш-сервер.ru"
+              className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+            />
+            {serverConfigError && <p className="mb-2 text-xs text-rose-400">{serverConfigError}</p>}
+            <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+              {apiBaseUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveApiBaseUrl('');
+                    setApiBaseUrl('');
+                    setApiBaseDraft('');
+                    setServerConfigError(null);
+                    setServerConfigOpen(false);
+                  }}
+                  className="mr-auto cursor-pointer rounded-md border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+                >
+                  Сбросить
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setServerConfigOpen(false)}
+                className="cursor-pointer rounded-md border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const trimmed = apiBaseDraft.trim();
+                  if (!trimmed) {
+                    saveApiBaseUrl('');
+                    setApiBaseUrl('');
+                    setServerConfigError(null);
+                    setServerConfigOpen(false);
+                    return;
+                  }
+                  const normalized = normalizeApiBaseUrl(trimmed);
+                  if (!normalized) {
+                    setServerConfigError('Введите корректный адрес http:// или https:// без логина и пароля.');
+                    return;
+                  }
+                  saveApiBaseUrl(normalized);
+                  setApiBaseUrl(normalized);
+                  setServerConfigError(null);
+                  setServerConfigOpen(false);
+                }}
+                className="cursor-pointer rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+              >
+                Сохранить
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

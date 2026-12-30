@@ -4763,7 +4763,7 @@
             } else if (data.type === 'TESLA_AI_FETCH_RESULT') {
                 flatAiPending.delete(data.id);
                 clearTimeout(entry.timer);
-                entry.resolve({ ok: Boolean(data.ok), status: data.status || 0, text: data.text || '', elapsedMs: data.elapsedMs || 0 });
+                entry.resolve({ ok: Boolean(data.ok), status: data.status || 0, contentType: data.contentType || '', text: data.text || '', elapsedMs: data.elapsedMs || 0 });
             } else if (data.type === 'TESLA_AI_FETCH_ERROR') {
                 flatAiPending.delete(data.id);
                 clearTimeout(entry.timer);
@@ -4836,7 +4836,14 @@
                 setFlatAiStatus('err', `Сервер недоступен (HTTP ${res.status}) — переключитесь на 🔌 Оффлайн`);
                 return;
             }
+            const looksLikeHtml = /^\s*</.test(res.text || '') || (res.contentType && res.contentType.includes('text/html'));
+            if (looksLikeHtml) {
+                flatAiState._staticNoApi = true;
+                setFlatAiStatus('err', 'В автономном APK нет сервера ИИ — переключитесь на 🔌 Оффлайн (или укажите «Сервер ИИ» на главной)');
+                return;
+            }
             const data = JSON.parse(res.text || '{}');
+            flatAiState._staticNoApi = false;
             if (data.configured) {
                 setFlatAiStatus('ok', `Онлайн · ${data.model || 'Gemini'}`);
             } else {
@@ -5012,8 +5019,13 @@
     async function toggleFlatAiVoiceInput() {
         if (flatAiState.enabled === false || flatVoiceBusy) return;
         if (flatVoiceMode) { stopFlatAiVoiceInput(false); return; }
-        const canServer = location.protocol !== 'file:' && flatAiState.mode !== 'offline' && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== 'undefined';
-        if (!canServer) { startFlatSpeechFallback(); return; }
+        const canServer = location.protocol !== 'file:' && !flatAiState._staticNoApi && flatAiState.mode !== 'offline' && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== 'undefined';
+        if (!canServer) {
+            if (window.SpeechRecognition || window.webkitSpeechRecognition) startFlatSpeechFallback();
+            else if (/Android/i.test(navigator.userAgent || '')) setFlatAiStatus('warn', 'Используйте микрофон на клавиатуре Android прямо в поле ввода');
+            else startFlatSpeechFallback();
+            return;
+        }
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             flatVoiceStream = stream;
@@ -5060,7 +5072,12 @@
                         body: JSON.stringify({ audioBase64, mimeType: actualMime }),
                         timeoutMs: 30000
                     });
-                    const data = JSON.parse(res.text || '{}');
+                    const rawTxt = res.text || '';
+                    if (/^\s*</.test(rawTxt) || (res.contentType && res.contentType.includes('text/html'))) {
+                        flatAiState._staticNoApi = true;
+                        throw new Error('В автономном APK нет сервера распознавания речи — используйте микрофон клавиатуры Android');
+                    }
+                    const data = JSON.parse(rawTxt || '{}');
                     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
                     const spoken = String(data.text || '').trim();
                     const inp = document.getElementById('flatAiInput');
@@ -5090,6 +5107,7 @@
             flatVoiceMode = null;
             resetFlatMicBtn();
             if (window.SpeechRecognition || window.webkitSpeechRecognition) startFlatSpeechFallback();
+            else if (/Android/i.test(navigator.userAgent || '')) setFlatAiStatus('err', 'Нет доступа к микрофону — разрешите его в Настройки → Приложения → Калькулятор Теслы → Разрешения');
             else setFlatAiStatus('err', 'Нет доступа к микрофону — разрешите микрофон в браузере');
         }
     }
@@ -5164,7 +5182,7 @@
             if (useBridge) {
                 const id = `fai_str_${Date.now()}_${++flatAiCounter}`;
                 flatAiActiveReq = { id };
-                await new Promise((resolve, reject) => {
+                const brRes = await new Promise((resolve, reject) => {
                     const timer = setTimeout(() => {
                         flatAiPending.delete(id);
                         try { window.parent.postMessage({ type: 'TESLA_AI_ABORT', id }, location.origin); } catch (e) {}
@@ -5175,14 +5193,23 @@
                         type: 'TESLA_AI_STREAM', id, url: '/api/ai/chat-stream', method: 'POST', body: payload, timeoutMs: 50000
                     }, location.origin);
                 });
+                if (brRes && typeof brRes.text === 'string' && (/^\s*</.test(brRes.text) || (brRes.contentType && brRes.contentType.includes('text/html')))) {
+                    flatAiState._staticNoApi = true;
+                    streamError = 'В автономном APK нет встроенного сервера ИИ. Переключитесь на 🔌 Оффлайн-помощник или укажите «Сервер ИИ» на главной странице.';
+                }
             } else {
                 const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
                 flatAiActiveReq = { ctrl };
                 const res = await fetch('/api/ai/chat-stream', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, signal: ctrl ? ctrl.signal : undefined
                 });
-                if (!res.ok) {
+                const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
+                if (!res.ok || ct.includes('text/html')) {
                     const errTxt = await res.text();
+                    if (ct.includes('text/html') || /^\s*</.test(errTxt)) {
+                        flatAiState._staticNoApi = true;
+                        throw new Error('В автономном APK нет встроенного сервера ИИ. Переключитесь на 🔌 Оффлайн-помощник или укажите «Сервер ИИ» на главной странице.');
+                    }
                     let errMsg = `Ошибка сервера (HTTP ${res.status})`;
                     try { const p = JSON.parse(errTxt); if (p.error) errMsg = p.error; } catch (e) {}
                     throw new Error(errMsg);

@@ -634,6 +634,21 @@ async function startServer() {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
+  const ALLOWED_APK_ORIGINS = new Set(['https://localhost', 'capacitor://localhost', 'http://localhost', 'http://127.0.0.1']);
+  app.use('/api', (req, res, next) => {
+    const origin = String(req.headers.origin || '');
+    if (origin && ALLOWED_APK_ORIGINS.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
+    next();
+  });
   // Redirect browser page visits on http://0.0.0.0:<port> to http://localhost:<port> (Secure Context for microphone & file picker)
   app.use((req, res, next) => {
     const host = String(req.headers.host || '').toLowerCase();

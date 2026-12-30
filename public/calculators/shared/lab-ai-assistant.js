@@ -687,7 +687,7 @@
       } else if (msg.type === 'TESLA_AI_FETCH_RESULT') {
         clearTimeout(entry.timer);
         pending.delete(msg.id);
-        entry.resolve({ ok: Boolean(msg.ok), status: msg.status || 0, text: msg.text || '' });
+        entry.resolve({ ok: Boolean(msg.ok), status: msg.status || 0, contentType: msg.contentType || '', text: msg.text || '' });
       } else if (msg.type === 'TESLA_AI_FETCH_ERROR') {
         clearTimeout(entry.timer);
         pending.delete(msg.id);
@@ -1622,6 +1622,7 @@
     logEl.scrollTop = logEl.scrollHeight;
   };
 
+  let serverKnownMissing = false;
   const checkServerStatusOnce = async () => {
     if (!state.enabled || state.mode !== 'online' || statusChecked) return;
     statusChecked = true;
@@ -1630,9 +1631,14 @@
     try {
       const res = await fetchJsonStatus();
       if (!state.enabled || state.mode !== 'online') return;
-      if (!res.ok) {
+      const looksLikeHtml = /^\s*</.test(res.text || '') || (res.contentType && res.contentType.includes('text/html'));
+      if (looksLikeHtml) {
+        serverKnownMissing = true;
+        customStatusText = 'В автономном APK нет сервера ИИ — доступен Офлайн (или «Сервер ИИ» на главной)';
+      } else if (!res.ok) {
         customStatusText = res.offlineReason || 'Сервер недоступен — доступен Офлайн';
       } else {
+        serverKnownMissing = false;
         const data = JSON.parse(res.text || '{}');
         customStatusText = data.configured ? `Онлайн · ${data.model || 'Gemini'}` : 'Сервер онлайн, ключ не задан — доступен Офлайн';
       }
@@ -1720,7 +1726,7 @@
       if (useBridge) {
         const id = `lai_str_${Date.now()}_${++reqSeq}`;
         activeReq = { id };
-        await new Promise((resolve, reject) => {
+        const brRes = await new Promise((resolve, reject) => {
           const timer = setTimeout(() => {
             pending.delete(id);
             try { window.parent.postMessage({ type: 'TESLA_AI_ABORT', id }, location.origin); } catch {}
@@ -1731,6 +1737,10 @@
             type: 'TESLA_AI_STREAM', id, url: '/api/ai/chat-stream', method: 'POST', body: payload, timeoutMs: 50000,
           }, location.origin);
         });
+        if (brRes && typeof brRes.text === 'string' && (/^\s*</.test(brRes.text) || (brRes.contentType && brRes.contentType.includes('text/html')))) {
+          serverKnownMissing = true;
+          streamErr = 'В автономном APK нет встроенного сервера ИИ. Переключитесь на 🔌 Офлайн или укажите «Сервер ИИ» на главной странице.';
+        }
       } else {
         const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
         activeReq = { ctrl };
@@ -1740,8 +1750,13 @@
           body: payload,
           signal: ctrl ? ctrl.signal : undefined,
         });
-        if (!res.ok) {
+        const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
+        if (!res.ok || ct.includes('text/html')) {
           const raw = await res.text();
+          if (ct.includes('text/html') || /^\s*</.test(raw)) {
+            serverKnownMissing = true;
+            throw new Error('В автономном APK нет встроенного сервера ИИ. Переключитесь на 🔌 Офлайн или укажите «Сервер ИИ» на главной странице.');
+          }
           let msg = `Сервер вернул HTTP ${res.status}`;
           try { const p = JSON.parse(raw); if (p.error) msg = p.error; } catch {}
           throw new Error(msg);
@@ -1941,12 +1956,15 @@
     }
     const canServerTranscribe =
       !isLocalFile &&
+      !serverKnownMissing &&
       state.mode === 'online' &&
       Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') &&
       typeof MediaRecorder !== 'undefined';
 
     if (!canServerTranscribe) {
-      startSpeechFallback();
+      if (getSpeechRecCtor()) startSpeechFallback();
+      else if (/Android/i.test(navigator.userAgent || '')) setVoiceStatus('Используйте микрофон на клавиатуре Android прямо в поле ввода');
+      else startSpeechFallback();
       return;
     }
 
@@ -1992,7 +2010,12 @@
         setVoiceStatus('Распознаю речь…');
         try {
           const res = await transcribeViaServer(blob, actualMime);
-          const data = JSON.parse(res.text || '{}');
+          const rawTxt = res.text || '';
+          if (/^\s*</.test(rawTxt) || (res.contentType && res.contentType.includes('text/html'))) {
+            serverKnownMissing = true;
+            throw new Error('В автономном APK нет сервера распознавания речи — используйте микрофон клавиатуры Android');
+          }
+          const data = JSON.parse(rawTxt || '{}');
           if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
           const spoken = String(data.text || '').trim();
           if (spoken) {
@@ -2021,6 +2044,7 @@
       voiceModeActive = null;
       resetMicUi();
       if (getSpeechRecCtor()) startSpeechFallback();
+      else if (/Android/i.test(navigator.userAgent || '')) setVoiceStatus('Нет доступа к микрофону — разрешите его в Настройки → Приложения → Калькулятор Теслы → Разрешения');
       else setVoiceStatus('Нет доступа к микрофону — разрешите микрофон в браузере');
     }
   };

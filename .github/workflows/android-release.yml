@@ -89,10 +89,158 @@ jobs:
           sed -i "s/versionCode [0-9]\+/versionCode ${APP_CODE}/" android/app/build.gradle
           sed -i "s/versionName \"[^\"]*\"/versionName \"${APP_VER}\"/" android/app/build.gradle
 
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if ! grep -q "android.permission.RECORD_AUDIO" "$MANIFEST"; then
-            sed -i 's|<application|<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <application|' "$MANIFEST"
-          fi
+          python3 - <<'PY'
+          import pathlib, re
+
+          # 1) Ensure required audio & network permissions in AndroidManifest.xml
+          manifest_path = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          xml = manifest_path.read_text(encoding="utf-8")
+          additions = []
+          for perm in (
+              "android.permission.INTERNET",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+          ):
+              if perm not in xml:
+                  additions.append(f'    <uses-permission android:name="{perm}" />')
+          if "android.hardware.microphone" not in xml:
+              additions.append('    <uses-feature android:name="android.hardware.microphone" android:required="false" />')
+          if additions:
+              marker = "<application"
+              if marker not in xml:
+                  raise RuntimeError("Could not find <application tag in AndroidManifest.xml")
+              xml = xml.replace(marker, "\n".join(additions) + "\n    " + marker, 1)
+              manifest_path.write_text(xml, encoding="utf-8")
+
+          # 2) Patch MainActivity.java to prompt runtime RECORD_AUDIO for WebView getUserMedia
+          candidates = list(pathlib.Path("android/app/src/main/java").rglob("MainActivity.java"))
+          if not candidates:
+              raise RuntimeError("MainActivity.java not found under android/app/src/main/java")
+          main_activity = candidates[0]
+          src = main_activity.read_text(encoding="utf-8")
+          m = re.search(r"^\s*package\s+([^;\s]+)\s*;", src, re.M)
+          if not m:
+              raise RuntimeError(f"Could not detect package name in {main_activity}")
+          pkg = m.group(1)
+
+          java_code = f"""
+          package {pkg};
+
+          import android.Manifest;
+          import android.content.pm.PackageManager;
+          import android.os.Bundle;
+          import android.webkit.PermissionRequest;
+          import androidx.annotation.NonNull;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.BridgeWebChromeClient;
+
+          public class MainActivity extends BridgeActivity {{
+              private static final int REQ_RECORD_AUDIO = 1001;
+              private PermissionRequest pendingAudioRequest = null;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {{
+                  super.onCreate(savedInstanceState);
+                  installAudioPermissionBridge();
+              }}
+
+              private void installAudioPermissionBridge() {{
+                  if (this.bridge == null || this.bridge.getWebView() == null) {{
+                      return;
+                  }}
+                  this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {{
+                      @Override
+                      public void onPermissionRequest(final PermissionRequest request) {{
+                          runOnUiThread(() -> {{
+                              String[] resources = request.getResources();
+                              boolean wantsAudio = false;
+                              if (resources != null) {{
+                                  for (String r : resources) {{
+                                      if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) {{
+                                          wantsAudio = true;
+                                          break;
+                                      }}
+                                  }}
+                              }}
+                              if (!wantsAudio) {{
+                                  super.onPermissionRequest(request);
+                                  return;
+                              }}
+                              if (ContextCompat.checkSelfPermission(
+                                      MainActivity.this,
+                                      Manifest.permission.RECORD_AUDIO
+                                  ) == PackageManager.PERMISSION_GRANTED) {{
+                                  request.grant(new String[]{{PermissionRequest.RESOURCE_AUDIO_CAPTURE}});
+                              }} else {{
+                                  if (pendingAudioRequest != null) {{
+                                      try {{
+                                          pendingAudioRequest.deny();
+                                      }} catch (Exception ignored) {{}}
+                                  }}
+                                  pendingAudioRequest = request;
+                                  ActivityCompat.requestPermissions(
+                                      MainActivity.this,
+                                      new String[]{{Manifest.permission.RECORD_AUDIO}},
+                                      REQ_RECORD_AUDIO
+                                  );
+                              }}
+                          }});
+                      }}
+
+                      @Override
+                      public void onPermissionRequestCanceled(PermissionRequest request) {{
+                          if (pendingAudioRequest == request) {{
+                              pendingAudioRequest = null;
+                          }}
+                          super.onPermissionRequestCanceled(request);
+                      }}
+                  }});
+              }}
+
+              @Override
+              public void onRequestPermissionsResult(
+                  int requestCode,
+                  @NonNull String[] permissions,
+                  @NonNull int[] grantResults
+              ) {{
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+                  if (requestCode == REQ_RECORD_AUDIO && pendingAudioRequest != null) {{
+                      final PermissionRequest req = pendingAudioRequest;
+                      pendingAudioRequest = null;
+                      final boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+                      runOnUiThread(() -> {{
+                          try {{
+                              if (granted) {{
+                                  req.grant(new String[]{{PermissionRequest.RESOURCE_AUDIO_CAPTURE}});
+                              }} else {{
+                                  req.deny();
+                              }}
+                          }} catch (Exception ignored) {{}}
+                      }});
+                  }}
+              }}
+
+              @Override
+              public void onDestroy() {{
+                  if (pendingAudioRequest != null) {{
+                      try {{
+                          pendingAudioRequest.deny();
+                      }} catch (Exception ignored) {{}}
+                      pendingAudioRequest = null;
+                  }}
+                  super.onDestroy();
+              }}
+          }}
+          """
+          import textwrap
+          main_activity.write_text(textwrap.dedent(java_code).lstrip(), encoding="utf-8")
+          print(f"Patched {manifest_path} and {main_activity} (package {pkg})")
+          PY
+          grep -nE "RECORD_AUDIO|MODIFY_AUDIO_SETTINGS|INTERNET|hardware.microphone" android/app/src/main/AndroidManifest.xml
+          head -n 25 "$(find android/app/src/main/java -name MainActivity.java | head -n 1)"
+
 
       - name: Build unsigned release APK
         working-directory: android
