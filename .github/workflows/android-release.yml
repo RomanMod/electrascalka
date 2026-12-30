@@ -90,9 +90,9 @@ jobs:
           sed -i "s/versionName \"[^\"]*\"/versionName \"${APP_VER}\"/" android/app/build.gradle
 
           python3 - <<'PY'
-          import pathlib, re
+          import pathlib, re, textwrap
 
-          # 1) Ensure required audio & network permissions in AndroidManifest.xml
+          # 1) Ensure required permissions + Android 11+ <queries> for speech recognition in AndroidManifest.xml
           manifest_path = pathlib.Path("android/app/src/main/AndroidManifest.xml")
           xml = manifest_path.read_text(encoding="utf-8")
           additions = []
@@ -105,6 +105,17 @@ jobs:
                   additions.append(f'    <uses-permission android:name="{perm}" />')
           if "android.hardware.microphone" not in xml:
               additions.append('    <uses-feature android:name="android.hardware.microphone" android:required="false" />')
+          if "android.speech.action.RECOGNIZE_SPEECH" not in xml:
+              additions.append(textwrap.dedent("""\
+                  <queries>
+                      <intent>
+                          <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+                      </intent>
+                      <intent>
+                          <action android:name="android.speech.RecognitionService" />
+                      </intent>
+                  </queries>""").replace("\n", "\n    "))
+              additions[-1] = "    " + additions[-1]
           if additions:
               marker = "<application"
               if marker not in xml:
@@ -112,7 +123,7 @@ jobs:
               xml = xml.replace(marker, "\n".join(additions) + "\n    " + marker, 1)
               manifest_path.write_text(xml, encoding="utf-8")
 
-          # 2) Patch MainActivity.java to prompt runtime RECORD_AUDIO for WebView getUserMedia
+          # 2) Detect MainActivity.java and package name
           candidates = list(pathlib.Path("android/app/src/main/java").rglob("MainActivity.java"))
           if not candidates:
               raise RuntimeError("MainActivity.java not found under android/app/src/main/java")
@@ -123,17 +134,92 @@ jobs:
               raise RuntimeError(f"Could not detect package name in {main_activity}")
           pkg = m.group(1)
 
+          # 3) Write Capacitor 7 TeslaVoicePlugin.java (injected before page load — zero race conditions)
+          plugin_path = main_activity.parent / "TeslaVoicePlugin.java"
+          plugin_code = f"""
+          package {pkg};
+
+          import android.app.Activity;
+          import android.content.ActivityNotFoundException;
+          import android.content.Intent;
+          import android.speech.RecognizerIntent;
+          import android.util.Log;
+          import androidx.activity.result.ActivityResult;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.ActivityCallback;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.util.ArrayList;
+
+          @CapacitorPlugin(name = "TeslaVoice")
+          public class TeslaVoicePlugin extends Plugin {{
+              private static final String TAG = "TeslaVoice";
+
+              @Override
+              public void load() {{
+                  super.load();
+                  Log.i(TAG, "TeslaVoicePlugin loaded");
+              }}
+
+              @PluginMethod
+              public void listen(PluginCall call) {{
+                  Log.i(TAG, "listen() called");
+                  try {{
+                      Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                      intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                      intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU");
+                      intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU");
+                      intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Говорите вопрос…");
+                      startActivityForResult(call, intent, "handleSpeechResult");
+                      Log.i(TAG, "startActivityForResult dispatched for ACTION_RECOGNIZE_SPEECH");
+                  }} catch (ActivityNotFoundException e) {{
+                      Log.e(TAG, "ActivityNotFoundException: no speech recognizer", e);
+                      call.reject("На устройстве не найдена служба распознавания речи (Google Speech Services)");
+                  }} catch (Exception e) {{
+                      Log.e(TAG, "Exception launching speech intent", e);
+                      call.reject("Не удалось открыть голосовой ввод Android: " + e.getMessage());
+                  }}
+              }}
+
+              @ActivityCallback
+              private void handleSpeechResult(PluginCall call, ActivityResult result) {{
+                  if (call == null) {{
+                      Log.w(TAG, "handleSpeechResult called with null PluginCall");
+                      return;
+                  }}
+                  int code = result != null ? result.getResultCode() : -999;
+                  Log.i(TAG, "handleSpeechResult resultCode=" + code);
+                  JSObject ret = new JSObject();
+                  if (result != null && result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {{
+                      ArrayList<String> matches = result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                      String spoken = (matches != null && !matches.isEmpty() && matches.get(0) != null)
+                          ? matches.get(0).trim()
+                          : "";
+                      Log.i(TAG, "recognized length=" + spoken.length() + " matches=" + (matches == null ? 0 : matches.size()));
+                      ret.put("text", spoken);
+                      ret.put("cancelled", spoken.isEmpty());
+                      call.resolve(ret);
+                  }} else {{
+                      Log.i(TAG, "speech cancelled or empty data");
+                      ret.put("text", "");
+                      ret.put("cancelled", true);
+                      call.resolve(ret);
+                  }}
+              }}
+          }}
+          """
+          plugin_path.write_text(textwrap.dedent(plugin_code).lstrip(), encoding="utf-8")
+
+          # 4) Patch MainActivity.java: register TeslaVoicePlugin before super.onCreate + keep runtime RECORD_AUDIO bridge
           java_code = f"""
           package {pkg};
 
           import android.Manifest;
-          import android.app.Activity;
-          import android.content.ActivityNotFoundException;
-          import android.content.Intent;
           import android.content.pm.PackageManager;
           import android.os.Bundle;
-          import android.speech.RecognizerIntent;
-          import android.webkit.JavascriptInterface;
+          import android.util.Log;
           import android.webkit.PermissionRequest;
           import android.webkit.WebView;
           import androidx.annotation.NonNull;
@@ -141,29 +227,26 @@ jobs:
           import androidx.core.content.ContextCompat;
           import com.getcapacitor.BridgeActivity;
           import com.getcapacitor.BridgeWebChromeClient;
-          import java.util.ArrayList;
-          import java.util.regex.Pattern;
-          import org.json.JSONObject;
 
           public class MainActivity extends BridgeActivity {{
+              private static final String TAG = "TeslaVoice";
               private static final int REQ_RECORD_AUDIO = 1001;
-              private static final int REQ_NATIVE_VOICE = 4201;
-              private static final Pattern SAFE_REQ_ID = Pattern.compile("^[a-zA-Z0-9_-]{{1,64}}$");
               private PermissionRequest pendingAudioRequest = null;
-              private String pendingVoiceReqId = null;
 
               @Override
               public void onCreate(Bundle savedInstanceState) {{
+                  Log.i(TAG, "MainActivity.onCreate: registering TeslaVoicePlugin");
+                  registerPlugin(TeslaVoicePlugin.class);
                   super.onCreate(savedInstanceState);
                   installAudioPermissionBridge();
               }}
 
               private void installAudioPermissionBridge() {{
                   if (this.bridge == null || this.bridge.getWebView() == null) {{
+                      Log.w(TAG, "bridge or WebView is null");
                       return;
                   }}
                   final WebView webView = this.bridge.getWebView();
-                  webView.addJavascriptInterface(new NativeVoiceBridge(), "TeslaNativeVoice");
                   webView.setWebChromeClient(new BridgeWebChromeClient(this.bridge) {{
                       @Override
                       public void onPermissionRequest(final PermissionRequest request) {{
@@ -178,6 +261,7 @@ jobs:
                                       }}
                                   }}
                               }}
+                              Log.i(TAG, "onPermissionRequest wantsAudio=" + wantsAudio);
                               if (!wantsAudio) {{
                                   super.onPermissionRequest(request);
                                   return;
@@ -186,8 +270,10 @@ jobs:
                                       MainActivity.this,
                                       Manifest.permission.RECORD_AUDIO
                                   ) == PackageManager.PERMISSION_GRANTED) {{
+                                  Log.i(TAG, "RECORD_AUDIO already granted -> grant RESOURCE_AUDIO_CAPTURE");
                                   request.grant(new String[]{{PermissionRequest.RESOURCE_AUDIO_CAPTURE}});
                               }} else {{
+                                  Log.i(TAG, "Requesting runtime RECORD_AUDIO permission");
                                   if (pendingAudioRequest != null) {{
                                       try {{
                                           pendingAudioRequest.deny();
@@ -211,86 +297,6 @@ jobs:
                           super.onPermissionRequestCanceled(request);
                       }}
                   }});
-              }}
-
-              private void deliverNativeVoiceResult(final String reqId, final String text, final String errorMsg) {{
-                  if (reqId == null || this.bridge == null || this.bridge.getWebView() == null) {{
-                      return;
-                  }}
-                  final String js = "if (window.__teslaNativeVoiceCallback) window.__teslaNativeVoiceCallback("
-                      + JSONObject.quote(reqId) + ","
-                      + JSONObject.quote(text == null ? "" : text) + ","
-                      + JSONObject.quote(errorMsg == null ? "" : errorMsg) + ");";
-                  runOnUiThread(() -> {{
-                      try {{
-                          if (this.bridge != null && this.bridge.getWebView() != null) {{
-                              this.bridge.getWebView().evaluateJavascript(js, null);
-                          }}
-                      }} catch (Exception ignored) {{}}
-                  }});
-              }}
-
-              private class NativeVoiceBridge {{
-                  @JavascriptInterface
-                  public boolean isAvailable() {{
-                      try {{
-                          Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-                          return intent.resolveActivity(getPackageManager()) != null;
-                      }} catch (Exception e) {{
-                          return false;
-                      }}
-                  }}
-
-                  @JavascriptInterface
-                  public void startListening(final String reqId) {{
-                      if (reqId == null || !SAFE_REQ_ID.matcher(reqId).matches()) {{
-                          return;
-                      }}
-                      runOnUiThread(() -> {{
-                          if (pendingVoiceReqId != null) {{
-                              deliverNativeVoiceResult(pendingVoiceReqId, "", "cancelled");
-                              pendingVoiceReqId = null;
-                          }}
-                          try {{
-                              Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-                              intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                              intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU");
-                              intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU");
-                              intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Говорите вопрос…");
-                              pendingVoiceReqId = reqId;
-                              startActivityForResult(intent, REQ_NATIVE_VOICE);
-                          }} catch (ActivityNotFoundException e) {{
-                              pendingVoiceReqId = null;
-                              deliverNativeVoiceResult(reqId, "", "На устройстве не найдена служба распознавания речи (Google Speech Services)");
-                          }} catch (Exception e) {{
-                              pendingVoiceReqId = null;
-                              deliverNativeVoiceResult(reqId, "", "Не удалось открыть голосовой ввод Android");
-                          }}
-                      }});
-                  }}
-              }}
-
-              @Override
-              protected void onActivityResult(int requestCode, int resultCode, Intent data) {{
-                  if (requestCode == REQ_NATIVE_VOICE) {{
-                      final String reqId = pendingVoiceReqId;
-                      pendingVoiceReqId = null;
-                      if (resultCode == Activity.RESULT_OK && data != null) {{
-                          ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-                          String spoken = (results != null && !results.isEmpty() && results.get(0) != null)
-                              ? results.get(0).trim()
-                              : "";
-                          if (!spoken.isEmpty()) {{
-                              deliverNativeVoiceResult(reqId, spoken, "");
-                          }} else {{
-                              deliverNativeVoiceResult(reqId, "", "Речь не распознана");
-                          }}
-                      }} else {{
-                          deliverNativeVoiceResult(reqId, "", "cancelled");
-                      }}
-                      return;
-                  }}
-                  super.onActivityResult(requestCode, resultCode, data);
               }}
 
               @Override
@@ -324,17 +330,15 @@ jobs:
                       }} catch (Exception ignored) {{}}
                       pendingAudioRequest = null;
                   }}
-                  pendingVoiceReqId = null;
                   super.onDestroy();
               }}
           }}
           """
-          import textwrap
           main_activity.write_text(textwrap.dedent(java_code).lstrip(), encoding="utf-8")
-          print(f"Patched {manifest_path} and {main_activity} (package {pkg})")
+          print(f"Patched {manifest_path}, {plugin_path}, and {main_activity} (package {pkg})")
           PY
-          grep -nE "RECORD_AUDIO|MODIFY_AUDIO_SETTINGS|INTERNET|hardware.microphone" android/app/src/main/AndroidManifest.xml
-          head -n 25 "$(find android/app/src/main/java -name MainActivity.java | head -n 1)"
+          grep -nE "RECORD_AUDIO|MODIFY_AUDIO_SETTINGS|INTERNET|hardware.microphone|RECOGNIZE_SPEECH|RecognitionService" android/app/src/main/AndroidManifest.xml
+          ls -la "$(dirname "$(find android/app/src/main/java -name MainActivity.java | head -n 1)")"
 
 
       - name: Build unsigned release APK

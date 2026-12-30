@@ -33,6 +33,25 @@ function isNativeCapacitorApp(): boolean {
   }
 }
 
+interface CapacitorTeslaVoicePlugin {
+  listen?: () => Promise<{ text?: string; cancelled?: boolean }>;
+}
+
+function getCapacitorTeslaVoicePlugin(): CapacitorTeslaVoicePlugin | null {
+  try {
+    const cap = (
+      window as unknown as {
+        Capacitor?: { isNativePlatform?: () => boolean; Plugins?: { TeslaVoice?: CapacitorTeslaVoicePlugin } };
+      }
+    ).Capacitor;
+    const plugin = cap?.Plugins?.TeslaVoice;
+    if (plugin && typeof plugin.listen === 'function') return plugin;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 interface TeslaNativeVoiceInterface {
   isAvailable?: () => boolean;
   startListening?: (reqId: string) => void;
@@ -42,11 +61,14 @@ function getNativeAndroidVoice(): TeslaNativeVoiceInterface | null {
   try {
     const bridge = (window as unknown as { TeslaNativeVoice?: TeslaNativeVoiceInterface }).TeslaNativeVoice;
     if (!bridge || typeof bridge.startListening !== 'function') return null;
-    if (typeof bridge.isAvailable === 'function' && !bridge.isAvailable()) return null;
     return bridge;
   } catch {
     return null;
   }
+}
+
+function hasAnyNativeVoice(): boolean {
+  return Boolean(getCapacitorTeslaVoicePlugin() || getNativeAndroidVoice());
 }
 
 function normalizeApiBaseUrl(raw: string): string {
@@ -405,9 +427,12 @@ interface BridgeRequestMessage {
     | 'TESLA_AI_STREAM'
     | 'TESLA_AI_ABORT'
     | 'TESLA_NATIVE_VOICE_START'
+    | 'TESLA_DIAG_LOG'
     | 'COIL_SWITCH_MODULE'
     | 'COIL_OPEN_WIKI';
   id?: string;
+  tag?: string;
+  message?: string;
   url?: string;
   method?: string;
   body?: string;
@@ -627,8 +652,28 @@ export default function App() {
   const [serverConfigOpen, setServerConfigOpen] = useState(false);
   const [serverConfigError, setServerConfigError] = useState<string | null>(null);
   const [staticNoApiDetected, setStaticNoApiDetected] = useState<boolean>(() => isNativeCapacitorApp());
+  const [diagLogs, setDiagLogs] = useState<string[]>([]);
+  const [diagCopied, setDiagCopied] = useState(false);
   const apiBaseUrlRef = useRef(apiBaseUrl);
   apiBaseUrlRef.current = apiBaseUrl;
+
+  const addDiagLog = (tag: string, msg: string) => {
+    const ts = new Date().toLocaleTimeString('ru-RU', { hour12: false });
+    const line = `[${ts}] [${tag}] ${String(msg).slice(0, 260)}`;
+    console.info('[TeslaDiag]', line);
+    setDiagLogs((prev) => [...prev.slice(-49), line]);
+  };
+
+  useEffect(() => {
+    const capPlugin = Boolean(getCapacitorTeslaVoicePlugin());
+    const legacy = Boolean(getNativeAndroidVoice());
+    const isApk = isNativeCapacitorApp();
+    addDiagLog(
+      'init',
+      `apk=${isApk} capVoicePlugin=${capPlugin} legacyVoice=${legacy} apiBase=${apiBaseUrlRef.current || '(relative)'} ua=${navigator.userAgent.slice(0, 70)}`
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const iframeRefs = useRef<Partial<Record<CalculatorModuleId, HTMLIFrameElement | null>>>({});
 
   const openWiki = (filter: WikiCalculatorId | 'all' = 'all', query = '', articleId: string | null = null) => {
@@ -818,14 +863,24 @@ export default function App() {
         return;
       }
 
+      if (msg.type === 'TESLA_DIAG_LOG') {
+        const tag = typeof msg.tag === 'string' && msg.tag.trim() ? msg.tag.trim().slice(0, 24) : 'calc';
+        const text = typeof msg.message === 'string' ? msg.message : '';
+        if (text) addDiagLog(tag, text);
+        return;
+      }
+
       const replyTarget = event.source as Window;
 
       if (msg.type === 'TESLA_AI_BRIDGE_PING') {
+        const hasNV = hasAnyNativeVoice();
+        const isApk = isNativeCapacitorApp();
+        addDiagLog('ping', `hasNativeVoice=${hasNV} isNativeApk=${isApk} capPlugin=${Boolean(getCapacitorTeslaVoicePlugin())}`);
         postToSource(replyTarget, {
           type: 'TESLA_AI_BRIDGE_PONG',
           id: msg.id,
-          hasNativeVoice: Boolean(getNativeAndroidVoice()),
-          isNativeApk: isNativeCapacitorApp(),
+          hasNativeVoice: hasNV,
+          isNativeApk: isApk,
         });
         return;
       }
@@ -833,16 +888,45 @@ export default function App() {
       if (msg.type === 'TESLA_NATIVE_VOICE_START') {
         const reqId = typeof msg.id === 'string' ? msg.id : '';
         if (!reqId || !/^[a-zA-Z0-9_-]{1,64}$/.test(reqId)) return;
+        const capVoice = getCapacitorTeslaVoicePlugin();
+        if (capVoice && typeof capVoice.listen === 'function') {
+          addDiagLog('voice', `start Capacitor TeslaVoice.listen() id=${reqId}`);
+          try {
+            const out = await capVoice.listen();
+            addDiagLog(
+              'voice',
+              `result cancelled=${Boolean(out?.cancelled)} len=${typeof out?.text === 'string' ? out.text.length : 0}`
+            );
+            postToSource(replyTarget, {
+              type: 'TESLA_NATIVE_VOICE_RESULT',
+              id: reqId,
+              text: typeof out?.text === 'string' ? out.text : '',
+              error: out?.cancelled ? 'cancelled' : '',
+            });
+          } catch (err) {
+            const em = err instanceof Error ? err.message : String(err || 'unknown error');
+            addDiagLog('voice', `ERROR Capacitor listen(): ${em}`);
+            postToSource(replyTarget, {
+              type: 'TESLA_NATIVE_VOICE_RESULT',
+              id: reqId,
+              text: '',
+              error: em || 'Не удалось открыть голосовой ввод Android',
+            });
+          }
+          return;
+        }
         const nativeVoice = getNativeAndroidVoice();
         if (!nativeVoice || typeof nativeVoice.startListening !== 'function') {
+          addDiagLog('voice', `UNAVAILABLE: neither Capacitor TeslaVoice nor legacy TeslaNativeVoice found`);
           postToSource(replyTarget, {
             type: 'TESLA_NATIVE_VOICE_RESULT',
             id: reqId,
             text: '',
-            error: 'Нативный голосовой ввод Android недоступен',
+            error: 'Нативный голосовой ввод Android недоступен (установите свежую сборку APK)',
           });
           return;
         }
+        addDiagLog('voice', `start legacy TeslaNativeVoice.startListening() id=${reqId}`);
         voiceWaiters.set(reqId, replyTarget);
         nativeVoice.startListening(reqId);
         return;
@@ -884,6 +968,7 @@ export default function App() {
         );
 
         const contentType = res.headers.get('content-type') || '';
+        addDiagLog('api', `${msg.method === 'POST' ? 'POST' : 'GET'} ${targetUrl} -> HTTP ${res.status} (${contentType || 'no-ct'}) ${Date.now() - startedAt}ms`);
         if (contentType.includes('text/html') && !activeBase) {
           setStaticNoApiDetected(true);
         }
@@ -1495,6 +1580,41 @@ export default function App() {
               >
                 Сохранить
               </button>
+            </div>
+            <div className="mt-4 border-t border-slate-800 pt-3">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-300">
+                  Журнал диагностики ({diagLogs.length})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const dump = diagLogs.join('\n') || '(пусто)';
+                      try {
+                        await navigator.clipboard.writeText(dump);
+                        setDiagCopied(true);
+                        window.setTimeout(() => setDiagCopied(false), 1800);
+                      } catch {
+                        // ignore clipboard error on restricted WebView
+                      }
+                    }}
+                    className="cursor-pointer rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-sky-300 hover:bg-slate-800"
+                  >
+                    {diagCopied ? 'Скопировано ✓' : 'Копировать лог'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDiagLogs([])}
+                    className="cursor-pointer rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-400 hover:bg-slate-800"
+                  >
+                    Очистить
+                  </button>
+                </div>
+              </div>
+              <pre className="font-tech-mono max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-slate-800 bg-slate-950/90 p-2 text-[10px] leading-relaxed text-slate-300">
+                {diagLogs.length > 0 ? diagLogs.join('\n') : 'Пока нет записей.'}
+              </pre>
             </div>
           </div>
         </div>

@@ -5228,7 +5228,7 @@
                     flatAiState.mode = 'offline';
                     saveFlatAiState();
                     syncFlatAiButtons();
-                    const note = 'ℹ️ *В автономном APK нет сервера Онлайн-ИИ — переключил на локальный разбор (для Gemini укажите «Сервер ИИ» на главной странице).*';
+                    const note = 'ℹ️ В автономном APK нет сервера Онлайн-ИИ — переключил на локальный разбор (для Gemini укажите «Сервер ИИ» на главной странице).';
                     flatAiState.history.push({ role: 'model', text: note + '\n\n' + buildOfflineFlatAnalysis(question), source: 'offline', calcSource: 'calculator' });
                     setFlatAiStatus('warn', 'Авто-офлайн (APK): локальный разбор без сети');
                     saveFlatAiState();

@@ -15191,9 +15191,18 @@ async function startMediaRecorderDictation() {
         showToast('❌ Ошибка старта записи: ' + (err?.message || err), 'error');
     }
 }
+function sendAiDiagLog(message) {
+    try {
+        console.info('[TeslaVoiceDiag]', message);
+        if (window.parent && window.parent !== window && typeof location !== 'undefined' && location.origin && location.origin !== 'null') {
+            window.parent.postMessage({ type: 'TESLA_DIAG_LOG', tag: 'tesla-mic', message: String(message || '') }, location.origin);
+        }
+    } catch (_) {}
+}
 async function startNativeAndroidVoiceDictation() {
     attachAiBridgeListener();
     const id = 'voice_' + (++aiBridgeCounter);
+    sendAiDiagLog(`startNativeAndroidVoiceDictation id=${id}`);
     try {
         const res = await new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
@@ -15205,13 +15214,15 @@ async function startNativeAndroidVoiceDictation() {
         });
         const spoken = String(res && res.text ? res.text : '').trim();
         const errMsg = String(res && res.error ? res.error : '').trim();
+        sendAiDiagLog(`native result len=${spoken.length} err=${errMsg || 'none'}`);
         if (spoken) {
             appendDictatedTextToAiInput(spoken);
             showToast('✅ Текст распознан — можно додиктовать или нажать «🚀 Спросить»', 'success', 2800);
         } else if (errMsg && errMsg !== 'cancelled') {
-            showToast('🎤 ' + errMsg, 'warning', 4500);
+            showToast('🎤 ' + errMsg, 'warning', 4800);
         }
     } catch (e) {
+        sendAiDiagLog(`native exception: ${e?.message || e}`);
         showToast('🎤 Не удалось запустить голосовой ввод Android', 'error', 4200);
     }
 }
@@ -15229,6 +15240,7 @@ async function toggleAiVoiceInput() {
     if (!isFileProto && typeof window !== 'undefined' && window.isSecureContext === false) {
         const hostName = typeof location !== 'undefined' ? location.hostname : '';
         const portPart = typeof location !== 'undefined' && location.port ? `:${location.port}` : '';
+        sendAiDiagLog(`blocked: insecure context host=${hostName}`);
         if (hostName === '0.0.0.0') {
             showToast(`🎤 На адресе 0.0.0.0 браузер блокирует микрофон — откройте http://localhost${portPart}`, 'warning', 6000);
         } else {
@@ -15239,24 +15251,32 @@ async function toggleAiVoiceInput() {
     await detectParentAiBridge();
     const serverKnownMissing = Boolean(aiServerStatus && aiServerStatus.isStaticNoApi);
     const serverReady = Boolean(aiServerStatus && aiServerStatus.configured === true);
+    const hasSpeechRec = Boolean(getSpeechRecognitionCtor());
+    const hasMediaRec = typeof MediaRecorder !== 'undefined';
+    const hasGum = Boolean(navigator.mediaDevices?.getUserMedia);
+    sendAiDiagLog(
+        `click mode=${aiState.mode} isApk=${aiIsNativeApk} hasNativeVoice=${aiHasNativeVoice} serverReady=${serverReady} staticNoApi=${serverKnownMissing} speechRec=${hasSpeechRec} gum=${hasGum} mediaRec=${hasMediaRec}`
+    );
     if (aiHasNativeVoice && (aiState.mode === 'offline' || serverKnownMissing || !serverReady)) {
         await startNativeAndroidVoiceDictation();
         return;
     }
-    const hasSpeechRec = Boolean(getSpeechRecognitionCtor());
-    const canUseServerTranscribe = !isFileProto && !serverKnownMissing && aiState.mode !== 'offline' && typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== 'undefined';
+    const canUseServerTranscribe = !isFileProto && !serverKnownMissing && aiState.mode !== 'offline' && hasGum && hasMediaRec;
 
     if (canUseServerTranscribe) {
+        sendAiDiagLog('branch -> startMediaRecorderDictation');
         await startMediaRecorderDictation();
         return;
     }
     if (hasSpeechRec) {
+        sendAiDiagLog('branch -> startBrowserSpeechDictation');
         startBrowserSpeechDictation();
         return;
     }
     const isAndroidUa = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
+    sendAiDiagLog(`branch -> fallback android=${isAndroidUa}`);
     if (isAndroidUa) {
-        showToast('🎤 В автономном Android APK используйте микрофон на клавиатуре телефона (Gboard / Samsung) прямо в поле ввода', 'warning', 5600);
+        showToast('🎤 Нативный голосовой ввод недоступен в этой сборке APK — используйте микрофон на клавиатуре телефона (Gboard / Samsung)', 'warning', 5600);
     } else if (isFileProto) {
         showToast('🎤 В локальном файле Firefox нет встроенной диктовки — откройте веб-версию (Онлайн-ИИ) или Chrome/Edge', 'warning', 5200);
     } else if (aiState.mode === 'offline' || serverKnownMissing) {
@@ -15489,7 +15509,7 @@ async function sendAiMessage(presetText, opts) {
                     saveAiModuleState();
                     syncAiUiState();
                     updateAiConnBanner();
-                    const note = 'ℹ️ *В автономном APK нет сервера Онлайн-ИИ — переключил на локальный расчёт по формулам (для Gemini укажите «Сервер ИИ» на главной странице).*';
+                    const note = 'ℹ️ В автономном APK нет сервера Онлайн-ИИ — переключил на локальный расчёт по формулам (для Gemini укажите «Сервер ИИ» на главной странице).';
                     const rawOfflineReply = note + '\n\n' + runOfflineCoilAssistant(question, coilContext);
                     const offParsed = getMergedAiCalcParams(rawOfflineReply, false);
                     const offBadge = '🔌 Авто-офлайн (APK)';

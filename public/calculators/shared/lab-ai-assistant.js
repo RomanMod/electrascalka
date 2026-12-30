@@ -1751,7 +1751,7 @@
           state.mode = 'offline';
           persistState();
           syncUi();
-          const note = 'ℹ️ *В автономном APK нет сервера Онлайн-ИИ — переключил на локальный разбор (для Gemini укажите «Сервер ИИ» на главной странице).*';
+          const note = 'ℹ️ В автономном APK нет сервера Онлайн-ИИ — переключил на локальный разбор (для Gemini укажите «Сервер ИИ» на главной странице).';
           const replyText = isAboutQuestion(question)
             ? `**${spec.title}**\n\n${spec.about}\n\nСейчас в расчёте: \`${spec.summary(ctx)}\`.`
             : spec.offline(question, ctx);
